@@ -1,0 +1,750 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GoTS — Design</title>
+<style>
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+hr { display: none; }
+figure.diagram svg { max-width: 100%; height: auto; }
+table { border-collapse: collapse; }
+th, td { text-align: left; vertical-align: top; }
+pre { overflow-x: auto; }
+:root { --bg: #fffff8; --ink: #111; --soft: #555; --hair: #d9d7cc; --code: #f4f2e8;
+  --serif: et-book, "ETBembo", Palatino, "Palatino Linotype", "Book Antiqua", P052, Georgia, serif;
+  --mono: Consolas, "Liberation Mono", Menlo, Courier, monospace; }
+@media (prefers-color-scheme: dark) { :root { --bg: #151515; --ink: #ddd; --soft: #999; --hair: #333; --code: #1d1d1d; } figure.diagram { background: #fffff8; padding: 1rem; } }
+body { margin: 0; background: var(--bg); color: var(--ink); font: clamp(1.1rem, 0.85rem + 0.45vw, 1.5rem)/1.6 var(--serif); font-variant-numeric: oldstyle-nums; }
+main { margin: 0; padding: 5rem 6vw 8rem; }
+h1 { font-weight: 400; font-size: 3.2rem; line-height: 1.1; margin: 0 0 1.5rem; }
+h1 + table { width: auto; border: 0; font-style: italic; color: var(--soft); font-size: 1.1rem; margin: 0 0 3rem; }
+h1 + table thead { display: none; }
+h1 + table td { padding: 0 1rem 0 0; border: 0; }
+h2 { font-style: italic; font-weight: 400; font-size: 2.1rem; line-height: 1.2; margin: 4rem 0 1.2rem; }
+h3 { font-style: italic; font-weight: 400; font-size: 1.55rem; line-height: 1.2; margin: 2.6rem 0 0.8rem; }
+h4 { font-weight: 400; font-variant: small-caps; letter-spacing: .04em; font-size: 1.15rem; margin: 2rem 0 .5rem; }
+p, ul, ol { margin: 0 0 1.2rem; }
+ul, ol { padding-left: 1.2rem; } li { margin: .35rem 0; }
+strong { font-weight: 600; }
+a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+code { font-family: var(--mono); font-size: .82em; }
+pre { font-size: .8em; line-height: 1.45; padding: 0 0 0 1.2rem; border-left: 1px solid var(--hair); margin: 1.5rem 0; }
+table { margin: 1.5rem 0 2.2rem; font-size: .85em; line-height: 1.45; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink); width: 100%; }
+thead th { font-weight: 400; font-style: italic; border-bottom: 1px solid var(--ink); }
+th, td { padding: .45rem 1.2rem .45rem 0; }
+td:first-child { white-space: nowrap; }
+figure.diagram { margin: 2rem 0 2.5rem; }
+@media (max-width: 760px) { main { width: 100%; padding: 2.5rem 1rem 5rem; } h1 { font-size: 2.4rem; } table { display: block; overflow-x: auto; } }
+</style>
+</head>
+<body>
+<main>
+<h1 id="gots--design">GoTS — Design</h1>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Status</td>
+<td>Draft</td>
+</tr>
+<tr>
+<td>Version</td>
+<td>1</td>
+</tr>
+<tr>
+<td>Last verified commit</td>
+<td><code>8a70636</code></td>
+</tr>
+</tbody>
+</table>
+<p>This document describes what GoTS does and guarantees: who uses it, the data
+it works on, how it behaves, and the decisions behind it. GoTS is a Go
+library for time series analysis and forecasting. Today it offers a matrix
+component, a polynomial trend fit built on it, an empty placeholder for
+linear algebra routines, and a small demonstration program. Every
+requirement, use case, diagram, rule and decision has an ID (<code>R-n</code>, <code>UC-n</code>,
+<code>SD-n</code>, <code>INV-n</code>, <code>D-n</code>) so the rest of the document can refer to it.</p>
+<hr>
+<h2 id="1-glossary">1. Glossary</h2>
+<table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Definition</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Developer</td>
+<td>A programmer who builds GoTS into their own Go program</td>
+</tr>
+<tr>
+<td>Analyst</td>
+<td>A developer who uses GoTS to study a time series</td>
+</tr>
+<tr>
+<td>Terminal</td>
+<td>The standard output where printed matrices and messages appear</td>
+</tr>
+<tr>
+<td>Matrix</td>
+<td>A rectangular table of real numbers with a shape; offered by the matrix component</td>
+</tr>
+<tr>
+<td>Shape</td>
+<td>A matrix's number of rows and number of columns; fixed once the matrix is made</td>
+</tr>
+<tr>
+<td>Empty matrix</td>
+<td>A matrix with no rows or no columns</td>
+</tr>
+<tr>
+<td>Transpose</td>
+<td>A new matrix whose rows are the columns of another matrix</td>
+</tr>
+<tr>
+<td>Product</td>
+<td>A new matrix made by multiplying a left factor by a right factor, row by column</td>
+</tr>
+<tr>
+<td>Factor</td>
+<td>One of the two matrices a product is made from: the left factor or the right factor</td>
+</tr>
+<tr>
+<td>Scale</td>
+<td>Multiply every value of a matrix, in place, by one number</td>
+</tr>
+<tr>
+<td>Shift</td>
+<td>Add one number to every value of a matrix, in place</td>
+</tr>
+<tr>
+<td>Clear</td>
+<td>Reset every value of a matrix, in place, to zero, keeping its shape</td>
+</tr>
+<tr>
+<td>Time series</td>
+<td>A sequence of observations taken at successive times; the n-th observation is at time n, starting at 1</td>
+</tr>
+<tr>
+<td>Observation</td>
+<td>One measured value of a time series</td>
+</tr>
+<tr>
+<td>Additive model</td>
+<td>The view of a time series as the sum of a trend, a long-term cycle, a short-term cycle and random noise</td>
+</tr>
+<tr>
+<td>Trend</td>
+<td>The long-term, non-random part of a time series</td>
+</tr>
+<tr>
+<td>Polynomial trend</td>
+<td>A trend written as c1 + c2·t + c3·t² + …, with t the time</td>
+</tr>
+<tr>
+<td>Degree</td>
+<td>What the analyst asks for when fitting a trend: today, the number of coefficients returned (D-1)</td>
+</tr>
+<tr>
+<td>Coefficient</td>
+<td>One of the numbers c1, c2, … of a polynomial trend, lowest power first</td>
+</tr>
+<tr>
+<td>Design matrix</td>
+<td>The matrix with one row per observation and one column per coefficient, holding t⁰, t¹, t², … for each time t</td>
+</tr>
+<tr>
+<td>Normal matrix</td>
+<td>The design matrix's transpose multiplied by the design matrix; always square</td>
+</tr>
+<tr>
+<td>Inverse</td>
+<td>The matrix that, multiplied by a square matrix, gives the identity; the fit needs it and the product does not offer it today (D-4)</td>
+</tr>
+<tr>
+<td>Least squares</td>
+<td>Choosing the coefficients that make the sum of squared residuals smallest</td>
+</tr>
+<tr>
+<td>Residual</td>
+<td>An observation minus the trend's value at its time</td>
+</tr>
+<tr>
+<td>Demonstration program</td>
+<td>The program shipped with the library that shows the matrix component at work</td>
+</tr>
+<tr>
+<td>Matrix component</td>
+<td>The part of GoTS that offers matrices and their operations</td>
+</tr>
+<tr>
+<td>Trend fitter</td>
+<td>The part of GoTS that fits polynomial trends to time series</td>
+</tr>
+<tr>
+<td>Linear algebra component</td>
+<td>The part of GoTS meant to offer linear algebra routines such as the inverse; an empty placeholder today</td>
+</tr>
+</tbody>
+</table>
+<h2 id="2-context-goals-requirements">2. Context, goals, requirements</h2>
+<p><strong>Problem.</strong> Analysing a time series means estimating its trend and cycles,
+which needs matrix arithmetic and least-squares fitting; Go has no small,
+dependency-free library for both.</p>
+<p><strong>Goals.</strong> A developer can build, transform and multiply matrices, and an
+analyst can fit a polynomial trend to a time series by least squares, in a
+style close to the well-known numerical libraries of other languages.</p>
+<p><strong>Non-goals (today).</strong> Cyclic components, forecasting beyond the trend,
+residual analysis, reading or writing files, random matrices, matrix
+inversion as a public operation (D-4).</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Requirement</th>
+<th>Type</th>
+<th>Formalised as</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>R-1</td>
+<td>Two matrices are multiplied only when the left factor's columns equal the right factor's rows; otherwise the request is refused with an explanation and nothing is produced</td>
+<td>Business rule</td>
+<td>INV-3, UC-2 ext. 2a</td>
+</tr>
+<tr>
+<td>R-2</td>
+<td>A product has the left factor's rows and the right factor's columns; a transpose has the source's columns as rows and rows as columns</td>
+<td>Business rule</td>
+<td>INV-2, INV-3</td>
+</tr>
+<tr>
+<td>R-3</td>
+<td>A new matrix has the requested non-negative rows and columns and holds only zeros</td>
+<td>Business rule</td>
+<td>INV-1, UC-4</td>
+</tr>
+<tr>
+<td>R-4</td>
+<td>Transposing and multiplying return a new matrix and leave their operands unchanged; scaling, shifting and clearing change values in place and never the shape</td>
+<td>Business rule</td>
+<td>INV-4, UC-2, UC-3, UC-5</td>
+</tr>
+<tr>
+<td>R-5</td>
+<td>A polynomial trend is fitted to a time series by least squares, with the observations at times 1, 2, …, n, and the coefficients are returned lowest power first</td>
+<td>Functional</td>
+<td>UC-1, D-1, D-4</td>
+</tr>
+<tr>
+<td>R-6</td>
+<td>A fit is refused when it asks for fewer than one coefficient or for more coefficients than there are observations</td>
+<td>Business rule</td>
+<td>INV-5, UC-1 ext. 1a, 1b, D-1, D-2</td>
+</tr>
+<tr>
+<td>R-7</td>
+<td>When the observations cannot determine the coefficients, the analyst is told so instead of the program stopping</td>
+<td>Business rule</td>
+<td>D-3</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="3-use-case-model">3. Use case model</h2>
+<figure class="diagram" id="d-83997660c1c79970">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" contentScriptType="application/ecmascript" contentStyleType="text/css" height="770px" preserveAspectRatio="none" style="width:822px;height:770px;" version="1.1" viewBox="0 0 822 770" width="822px" zoomAndPan="magnify"><defs><filter height="300%" id="f1vhjre6yd0bgw" width="300%" x="-1" y="-1"><feGaussianBlur result="blurOut" stdDeviation="2.0"/><feColorMatrix in="blurOut" result="blurOut2" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .4 0"/><feOffset dx="4.0" dy="4.0" in="blurOut2" result="blurOut3"/><feBlend in="SourceGraphic" in2="blurOut3" mode="normal"/></filter></defs><g><rect fill="#FFFFFF" filter="url(#f1vhjre6yd0bgw)" height="445" style="stroke: #000000; stroke-width: 1.5;" width="470" x="234" y="24.43"/><text fill="#000000" font-family="sans-serif" font-size="14" font-weight="bold" lengthAdjust="spacingAndGlyphs" textLength="42" x="448" y="39.4251">GoTS</text><ellipse cx="333.1307" cy="133.4561" fill="#FEFECE" filter="url(#f1vhjre6yd0bgw)" rx="83.1307" ry="19.0261" style="stroke: #A80036; stroke-width: 1.5;"/><text fill="#000000" font-family="sans-serif" font-size="14" lengthAdjust="spacingAndGlyphs" textLength="138" x="264.1307" y="138.1046">Fit Polynomial Trend</text><ellipse cx="613.6576" cy="239.3615" fill="#FEFECE" filter="url(#f1vhjre6yd0bgw)" rx="72.6576" ry="16.9315" style="stroke: #A80036; stroke-width: 1.5;"/><text fill="#000000" font-family="sans-serif" font-size="14" lengthAdjust="spacingAndGlyphs" textLength="113" x="557.1576" y="244.0099">Multiply Matrices</text><ellipse cx="613.7002" cy="169.27" fill="#FEFECE" filter="url(#f1vhjre6yd0bgw)" rx="74.7002" ry="17.34" style="stroke: #A80036; stroke-width: 1.5;"/><text fill="#000000" font-family="sans-serif" font-size="14" lengthAdjust="spacingAndGlyphs" textLength="118" x="554.7002" y="173.9185">Transpose Matrix</text><ellipse cx="613.7036" cy="373.5707" fill="#FEFECE" filter="url(#f1vhjre6yd0bgw)" rx="63.7036" ry="15.1407" style="stroke: #A80036; stroke-width: 1.5;"/><text fill="#000000" font-family="sans-serif" font-size="14" lengthAdjust="spacingAndGlyphs" textLength="90" x="568.7036" y="378.2192">Create Matrix</text><ellipse cx="613.3237" cy="307.2947" fill="#FEFECE" filter="url(#f1vhjre6yd0bgw)" rx="64.8237" ry="15.3647" style="stroke: #A80036; stroke-width: 1.5;"/><text fill="#000000" font-family="sans-serif" font-size="14" lengthAdjust="spacingAndGlyphs" textLength="93" x="566.8237" y="311.9432">Adjust Values</text><ellipse cx="613.533" cy="438.4536" fill="#FEFECE" filter="url(#f1vhjre6yd0bgw)" rx="56.033" ry="14.5236" style="stroke: #A80036; stroke-width: 1.5;"/><text fill="#000000" font-family="sans-serif" font-size="14" lengthAdjust="spacingAndGlyphs" textLength="75" x="576.033" y="443.1021">Print Matrix</text><ellipse cx="332.8427" cy="304.1985" fill="#FEFECE" filter="url(#f1vhjre6yd0bgw)" rx="81.8427" ry="18.7685" style="stroke: #A80036; stroke-width: 1.5;"/><text fill="#000000" font-family="sans-serif" font-size="14" lengthAdjust="spacingAndGlyphs" textLength="135" x="265.3427" y="308.847">Run Demonstration</text><ellipse cx="151.5" cy="486.43" fill="#FEFECE" filter="url(#f1vhjre6yd0bgw)" rx="8" ry="8" style="stroke: #A80036; stroke-width: 1.5;"/><path d="M151.5,494.43 L151.5,521.43 M138.5,502.43 L164.5,502.43 M151.5,521.43 L138.5,536.43 M151.5,521.43 L164.5,536.43 " fill="none" filter="url(#f1vhjre6yd0bgw)" style="stroke: #A80036; stroke-width: 1.5;"/><text fill="#000000" font-family="sans-serif" font-size="14" lengthAdjust="spacingAndGlyphs" textLength="71" x="116" y="554.9251">Developer</text><ellipse cx="30.5" cy="270.43" fill="#FEFECE" filter="url(#f1vhjre6yd0bgw)" rx="8" ry="8" style="stroke: #A80036; stroke-width: 1.5;"/><path d="M30.5,278.43 L30.5,305.43 M17.5,286.43 L43.5,286.43 M30.5,305.43 L17.5,320.43 M30.5,305.43 L43.5,320.43 " fill="none" filter="url(#f1vhjre6yd0bgw)" style="stroke: #A80036; stroke-width: 1.5;"/><text fill="#000000" font-family="sans-serif" font-size="14" lengthAdjust="spacingAndGlyphs" textLength="49" x="6" y="338.9251">Analyst</text><ellipse cx="780.5" cy="206.43" fill="#FEFECE" filter="url(#f1vhjre6yd0bgw)" rx="8" ry="8" style="stroke: #A80036; stroke-width: 1.5;"/><path d="M780.5,214.43 L780.5,241.43 M767.5,222.43 L793.5,222.43 M780.5,241.43 L767.5,256.43 M780.5,241.43 L793.5,256.43 " fill="none" filter="url(#f1vhjre6yd0bgw)" style="stroke: #A80036; stroke-width: 1.5;"/><text fill="#000000" font-family="sans-serif" font-size="14" lengthAdjust="spacingAndGlyphs" textLength="59" x="751" y="274.9251">Terminal</text><path d="M53.88,342.06 C72.07,375.07 97.95,422.05 118.35,459.08 " fill="none" id="Analyst-&gt;Developer" style="stroke: #A80036; stroke-width: 1.0;"/><polygon fill="none" points="124.5,455.72,128.02,476.62,112.23,462.48,124.5,455.72" style="stroke: #A80036; stroke-width: 1.0;"/><path d="M55.08,288.25 C108.76,258.24 240.11,184.8 300.59,150.99 " fill="none" id="Analyst-UC1" style="stroke: #A80036; stroke-width: 1.0;"/><path d="M187.27,520.6 C267.68,527.11 463.12,538.06 509,495.43 C581.61,427.95 480.55,354.49 539,274.43 C546,264.84 556.32,257.78 567.03,252.61 " fill="none" id="Developer-UC2" style="stroke: #A80036; stroke-width: 1.0;"/><path d="M187.3,506.59 C196.92,503.6 207.36,500.38 217,497.43 C346.62,457.8 420.47,512.07 509,409.43 C569.14,339.7 484.32,278.52 539,204.43 C545.88,195.11 555.9,188.16 566.33,183.04 " fill="none" id="Developer-UC3" style="stroke: #A80036; stroke-width: 1.0;"/><path d="M168.38,558.25 C178.82,579.08 194.72,602.49 217,614.43 C331.39,675.74 410.9,699.4 509,614.43 C579.6,553.28 482.77,481.01 539,406.43 C546.58,396.38 557.91,389.32 569.43,384.38 " fill="none" id="Developer-UC4" style="stroke: #A80036; stroke-width: 1.0;"/><path d="M187.16,534.26 C257.27,565.59 417.04,622.8 509,543.43 C578.04,483.84 483.97,413.16 539,340.43 C546.43,330.61 557.43,323.65 568.68,318.73 " fill="none" id="Developer-UC5" style="stroke: #A80036; stroke-width: 1.0;"/><path d="M155.48,558.27 C160.81,598.21 175.67,657.03 217,685.43 C323.96,758.93 400.95,757.31 509,685.43 C591.07,630.84 608.19,497.27 611.65,452.97 " fill="none" id="Developer-UC6" style="stroke: #A80036; stroke-width: 1.0;"/><path d="M177.18,476.55 C188.55,458.75 202.69,437.99 217,420.43 C247.1,383.5 287.22,345.09 311.25,323.04 " fill="none" id="Developer-UC7" style="stroke: #A80036; stroke-width: 1.0;"/><path d="M662.02,430.99 C679.52,426.19 698.37,418.32 712,405.43 C747.85,371.52 765.12,316.02 773.11,278.16 " fill="none" id="UC6-Terminal" style="stroke: #A80036; stroke-width: 1.0;"/><path d="M347.24,285.45 C364.62,259.93 395.37,212.76 416,169.43 C433.04,133.64 413.6,108.27 446,85.43 C504.86,43.95 618.9,68.84 712,134.43 C734.02,149.95 750.72,175.14 762,196.73 " fill="none" id="UC7-Terminal" style="stroke: #A80036; stroke-width: 1.0;"/><path d="M386.33,118.84 C421.44,111.28 468.51,105.5 509,115.43 C536.27,122.12 564.33,137.38 584.34,149.98 " fill="none" id="UC1-&gt;UC3" style="stroke: #A80036; stroke-width: 1.0; stroke-dasharray: 7.0,7.0;"/><polygon fill="#A80036" points="588.74,152.78,583.2999,144.5699,584.5235,150.0928,579.0005,151.3164,588.74,152.78" style="stroke: #A80036; stroke-width: 1.0;"/><text fill="#000000" font-family="sans-serif" font-size="13" lengthAdjust="spacingAndGlyphs" textLength="61" x="447" y="106.4969">«include»</text><path d="M410.38,140.39 C442.44,145.79 479.12,155.39 509,172.43 C525.93,182.09 523.26,192.93 539,204.43 C548.59,211.43 559.79,217.61 570.53,222.75 " fill="none" id="UC1-&gt;UC2" style="stroke: #A80036; stroke-width: 1.0; stroke-dasharray: 7.0,7.0;"/><polygon fill="#A80036" points="575.09,224.89,568.6464,217.4415,570.5649,222.7631,565.2433,224.6816,575.09,224.89" style="stroke: #A80036; stroke-width: 1.0;"/><text fill="#000000" font-family="sans-serif" font-size="13" lengthAdjust="spacingAndGlyphs" textLength="61" x="447" y="145.4969">«include»</text><path d="M388.07,318.64 C406.44,323.41 427.1,328.71 446,333.43 C485.15,343.2 529.6,353.86 562.71,361.71 " fill="none" id="UC7-&gt;UC4" style="stroke: #A80036; stroke-width: 1.0; stroke-dasharray: 7.0,7.0;"/><polygon fill="#A80036" points="567.93,362.95,560.0815,357.0001,563.0622,361.808,558.2543,364.7886,567.93,362.95" style="stroke: #A80036; stroke-width: 1.0;"/><text fill="#000000" font-family="sans-serif" font-size="13" lengthAdjust="spacingAndGlyphs" textLength="61" x="447" y="329.4969">«include»</text><path d="M414.44,306.84 C425.06,307.09 435.79,307.29 446,307.43 C477.97,307.86 513.39,307.92 543.32,307.84 " fill="none" id="UC7-&gt;UC5" style="stroke: #A80036; stroke-width: 1.0; stroke-dasharray: 7.0,7.0;"/><polygon fill="#A80036" points="548.45,307.83,539.4386,303.8557,543.45,307.8443,539.4615,311.8557,548.45,307.83" style="stroke: #A80036; stroke-width: 1.0;"/><text fill="#000000" font-family="sans-serif" font-size="13" lengthAdjust="spacingAndGlyphs" textLength="61" x="447" y="303.4969">«include»</text><path d="M362.45,286.56 C384.76,272.88 416.82,253.96 446,239.43 C486.53,219.25 534.31,199.57 568.27,186.24 " fill="none" id="UC7-&gt;UC3" style="stroke: #A80036; stroke-width: 1.0; stroke-dasharray: 7.0,7.0;"/><polygon fill="#A80036" points="573.18,184.32,563.3407,183.886,568.5259,186.1474,566.2645,191.3326,573.18,184.32" style="stroke: #A80036; stroke-width: 1.0;"/><text fill="#000000" font-family="sans-serif" font-size="13" lengthAdjust="spacingAndGlyphs" textLength="61" x="447" y="208.4969">«include»</text><path d="M391.37,291.04 C439.61,279.78 508.19,263.78 556.14,252.58 " fill="none" id="UC7-&gt;UC2" style="stroke: #A80036; stroke-width: 1.0; stroke-dasharray: 7.0,7.0;"/><polygon fill="#A80036" points="561.3,251.38,551.6243,249.5414,556.4322,252.522,553.4515,257.3299,561.3,251.38" style="stroke: #A80036; stroke-width: 1.0;"/><text fill="#000000" font-family="sans-serif" font-size="13" lengthAdjust="spacingAndGlyphs" textLength="61" x="447" y="260.4969">«include»</text><path d="M360.38,322.56 C382.6,337.37 415.54,358.26 446,373.43 C488.22,394.47 539.02,413.44 573.31,425.38 " fill="none" id="UC7-&gt;UC6" style="stroke: #A80036; stroke-width: 1.0; stroke-dasharray: 7.0,7.0;"/><polygon fill="#A80036" points="578.25,427.09,571.0431,420.3773,573.5225,425.4618,568.438,427.9412,578.25,427.09" style="stroke: #A80036; stroke-width: 1.0;"/><text fill="#000000" font-family="sans-serif" font-size="13" lengthAdjust="spacingAndGlyphs" textLength="61" x="447" y="369.4969">«include»</text></g></svg>
+</figure>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Use case</th>
+<th>Primary actor</th>
+<th>Level</th>
+<th>Sequence diagram</th>
+<th>Actions</th>
+<th>Guarantees</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>UC-1</td>
+<td>Fit Polynomial Trend</td>
+<td>Analyst</td>
+<td>User goal</td>
+<td>SD-2</td>
+<td>fit trend (invert: not modelled)</td>
+<td>INV-5, D-1, D-2, D-3, D-4</td>
+</tr>
+<tr>
+<td>UC-2</td>
+<td>Multiply Matrices</td>
+<td>Developer</td>
+<td>User goal</td>
+<td>SD-1, SD-2</td>
+<td>multiply</td>
+<td>INV-3, INV-4</td>
+</tr>
+<tr>
+<td>UC-3</td>
+<td>Transpose Matrix</td>
+<td>Developer</td>
+<td>User goal</td>
+<td>SD-1, SD-2</td>
+<td>transpose</td>
+<td>INV-2, INV-4</td>
+</tr>
+<tr>
+<td>UC-4</td>
+<td>Create Matrix</td>
+<td>Developer</td>
+<td>Subfunction</td>
+<td>SD-1</td>
+<td>create</td>
+<td>INV-1</td>
+</tr>
+<tr>
+<td>UC-5</td>
+<td>Adjust Values</td>
+<td>Developer</td>
+<td>User goal</td>
+<td>SD-1</td>
+<td>scale, shift, clear (values only, not modelled)</td>
+<td>INV-4</td>
+</tr>
+<tr>
+<td>UC-6</td>
+<td>Print Matrix</td>
+<td>Developer, Terminal</td>
+<td>Subfunction</td>
+<td>SD-1</td>
+<td>read-only, not modelled</td>
+<td>—</td>
+</tr>
+<tr>
+<td>UC-7</td>
+<td>Run Demonstration</td>
+<td>Developer, Terminal</td>
+<td>User goal</td>
+<td>SD-1</td>
+<td>create, shift, transpose, multiply, print</td>
+<td>INV-1..INV-4</td>
+</tr>
+</tbody>
+</table>
+<h3 id="uc-1-fit-polynomial-trend">UC-1: Fit Polynomial Trend</h3>
+<pre><code class="language-text">Scope:              GoTS, trend fitting
+Level:              User goal
+Primary actor:      Analyst
+Stakeholders and interests:
+  - Analyst: the coefficients of the polynomial trend that best fits the
+    observations, lowest power first (R-5)
+  - Analyst: a clear refusal, not a crash, when the request cannot be met (R-6, R-7)
+Preconditions:      None
+Minimal guarantees: No coefficients are returned for a refused request;
+                    the observations are not changed
+Success guarantees: As many coefficients as the degree asks for (D-1),
+                    minimising the sum of squared residuals over times 1..n
+Trigger:            Analyst asks for a trend of a given degree over a time series
+Main success scenario:
+  1. Analyst gives the observations and the degree.
+  2. System verifies the degree asks for at least one coefficient and no
+     more coefficients than there are observations.
+  3. System builds the design matrix from the times 1..n.
+  4. System transposes the design matrix and multiplies the transpose by
+     the design matrix, giving the square normal matrix (include: Transpose
+     Matrix, Multiply Matrices).
+  5. System inverts the normal matrix.
+  6. System multiplies the inverse by the transpose times the observations.
+  7. System returns the coefficients, lowest power first.
+Extensions:
+  2a. The degree asks for fewer than one coefficient (R-6, INV-5, D-1):
+      2a1. System refuses with an explanation; use case ends in failure.
+  2b. The degree asks for more coefficients than there are observations
+      (R-6, INV-5, D-2):
+      2b1. System refuses with an explanation; use case ends in failure.
+  5a. The normal matrix cannot be inverted (R-7, D-3):
+      5a1. Today the program stops; use case ends in failure.
+</code></pre>
+<p>An empty time series is always refused by 2b. Today the fit cannot be run at
+all: it was written for an earlier form of the matrix component, and the
+inverse step 5 needs is not offered by the product (D-4).</p>
+<h3 id="uc-2-multiply-matrices">UC-2: Multiply Matrices</h3>
+<pre><code class="language-text">Scope:              GoTS, matrix component
+Level:              User goal
+Primary actor:      Developer
+Stakeholders and interests:
+  - Developer: the row-by-column product, or a clear refusal when the
+    shapes do not fit (R-1, R-2)
+Preconditions:      Both factors exist (include: Create Matrix, or another operation)
+Minimal guarantees: Neither factor changes (R-4)
+Success guarantees: A new matrix with the left factor&#39;s rows and the right
+                    factor&#39;s columns holds the product (INV-3)
+Trigger:            Developer asks for the product of a left and a right factor
+Main success scenario:
+  1. Developer gives the left factor and the right factor.
+  2. System verifies the left factor&#39;s columns equal the right factor&#39;s rows.
+  3. System makes a new zero matrix with the left&#39;s rows and the right&#39;s columns.
+  4. System fills each value with the sum of a left row times a right column.
+  5. System returns the product.
+Extensions:
+  2a. The left factor&#39;s columns differ from the right factor&#39;s rows (R-1):
+      2a1. System returns an explanation and an empty result; use case ends in failure.
+</code></pre>
+<h3 id="uc-3-transpose-matrix">UC-3: Transpose Matrix</h3>
+<pre><code class="language-text">Scope:              GoTS, matrix component
+Level:              User goal
+Primary actor:      Developer
+Stakeholders and interests:
+  - Developer: the transpose, without disturbing the source (R-2, R-4)
+Preconditions:      The source matrix exists
+Minimal guarantees: The source does not change
+Success guarantees: A new matrix whose value at row j, column i is the
+                    source&#39;s value at row i, column j (INV-2)
+Trigger:            Developer asks for a matrix&#39;s transpose
+Main success scenario:
+  1. Developer gives the source matrix.
+  2. System makes a new zero matrix with the source&#39;s columns as rows and rows as columns.
+  3. System copies each value across the diagonal.
+  4. System returns the transpose.
+Extensions:
+  None: every matrix, an empty one included, has a transpose.
+</code></pre>
+<h3 id="uc-4-create-matrix">UC-4: Create Matrix</h3>
+<pre><code class="language-text">Scope:              GoTS, matrix component
+Level:              Subfunction
+Primary actor:      Developer
+Stakeholders and interests:
+  - Developer: a matrix of the asked shape, all zeros (R-3)
+Preconditions:      None
+Minimal guarantees: No matrix with a negative size exists (INV-1)
+Success guarantees: A matrix of the given rows and columns holding only zeros
+Trigger:            Developer asks for a matrix of a given shape
+Main success scenario:
+  1. Developer gives the number of rows and columns.
+  2. System makes the matrix and fills it with zeros.
+  3. System returns the matrix.
+Extensions:
+  1a. A size is negative (R-3):
+      1a1. The program stops; use case ends in failure.
+  1b. A size is zero:
+      1b1. System returns an empty matrix; use case ends in success.
+</code></pre>
+<h3 id="uc-5-adjust-values">UC-5: Adjust Values</h3>
+<pre><code class="language-text">Scope:              GoTS, matrix component
+Level:              User goal
+Primary actor:      Developer
+Stakeholders and interests:
+  - Developer: change every value at once without making a new matrix (R-4)
+Preconditions:      The matrix exists
+Minimal guarantees: The shape does not change
+Success guarantees: Every value is scaled, shifted or zero, as asked
+Trigger:            Developer asks to scale, shift or clear a matrix
+Main success scenario:
+  1. Developer gives the matrix and, to scale or shift, a number.
+  2. System multiplies every value by the number, adds the number to every
+     value, or sets every value to zero.
+  3. The developer&#39;s matrix now holds the new values.
+Extensions:
+  None: every request succeeds; an empty matrix stays empty.
+</code></pre>
+<h3 id="uc-7-run-demonstration">UC-7: Run Demonstration</h3>
+<pre><code class="language-text">Scope:              GoTS, demonstration program
+Level:              User goal
+Primary actor:      Developer
+Stakeholders and interests:
+  - Developer: see the matrix component work end to end
+Preconditions:      None
+Minimal guarantees: Nothing outside the terminal is changed
+Success guarantees: The terminal shows a greeting, a 4 x 3 matrix of tens,
+                    its 3 x 4 transpose, and their 4 x 4 product, every value 300
+Trigger:            Developer starts the demonstration program
+Main success scenario:
+  1. System greets the developer on the terminal.
+  2. System creates a 4 x 3 matrix and shifts every value by 10 (include:
+     Create Matrix, Adjust Values).
+  3. System prints the matrix (include: Print Matrix).
+  4. System transposes it and prints the transpose (include: Transpose Matrix).
+  5. System multiplies the matrix by its transpose and prints the product
+     (include: Multiply Matrices).
+Extensions:
+  None: the shapes in step 5 always agree.
+</code></pre>
+<hr>
+<h2 id="4-data-model">4. Data model</h2>
+<figure class="diagram" id="d-933c66ecf069162b">
+<svg id="d-933c66ecf069162b" width="100%" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" class="classDiagram" style="max-width: 623.164px; background-color: white;" viewBox="0 0 623.1640625 476.1499938964844" role="graphics-document document" aria-roledescription="classDiagram"><style>#d-933c66ecf069162b{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;fill:#333;}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}@keyframes dash{to{stroke-dashoffset:0;}}#d-933c66ecf069162b .edge-animation-slow{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 50s linear infinite;stroke-linecap:round;}#d-933c66ecf069162b .edge-animation-fast{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 20s linear infinite;stroke-linecap:round;}#d-933c66ecf069162b .error-icon{fill:#552222;}#d-933c66ecf069162b .error-text{fill:#552222;stroke:#552222;}#d-933c66ecf069162b .edge-thickness-normal{stroke-width:1px;}#d-933c66ecf069162b .edge-thickness-thick{stroke-width:3.5px;}#d-933c66ecf069162b .edge-pattern-solid{stroke-dasharray:0;}#d-933c66ecf069162b .edge-thickness-invisible{stroke-width:0;fill:none;}#d-933c66ecf069162b .edge-pattern-dashed{stroke-dasharray:3;}#d-933c66ecf069162b .edge-pattern-dotted{stroke-dasharray:2;}#d-933c66ecf069162b .marker{fill:#333333;stroke:#333333;}#d-933c66ecf069162b .marker.cross{stroke:#333333;}#d-933c66ecf069162b svg{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;}#d-933c66ecf069162b p{margin:0;}#d-933c66ecf069162b g.classGroup text{fill:#9370DB;stroke:none;font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:10px;}#d-933c66ecf069162b g.classGroup text .title{font-weight:bolder;}#d-933c66ecf069162b .cluster-label text{fill:#333;}#d-933c66ecf069162b .cluster-label span{color:#333;}#d-933c66ecf069162b .cluster-label span p{background-color:transparent;}#d-933c66ecf069162b .cluster rect{fill:#ffffde;stroke:#aaaa33;stroke-width:1px;}#d-933c66ecf069162b .cluster text{fill:#333;}#d-933c66ecf069162b .cluster span{color:#333;}#d-933c66ecf069162b .nodeLabel,#d-933c66ecf069162b .edgeLabel{color:#131300;}#d-933c66ecf069162b .noteLabel .nodeLabel,#d-933c66ecf069162b .noteLabel .edgeLabel{color:black;}#d-933c66ecf069162b .edgeLabel .label rect{fill:#ECECFF;}#d-933c66ecf069162b .label text{fill:#131300;}#d-933c66ecf069162b .labelBkg{background:#ECECFF;}#d-933c66ecf069162b .edgeLabel .label span{background:#ECECFF;}#d-933c66ecf069162b .classTitle{font-weight:bolder;}#d-933c66ecf069162b .node rect,#d-933c66ecf069162b .node circle,#d-933c66ecf069162b .node ellipse,#d-933c66ecf069162b .node polygon,#d-933c66ecf069162b .node path{fill:#ECECFF;stroke:#9370DB;stroke-width:1;}#d-933c66ecf069162b .divider{stroke:#9370DB;stroke-width:1;}#d-933c66ecf069162b g.clickable{cursor:pointer;}#d-933c66ecf069162b g.classGroup rect{fill:#ECECFF;stroke:#9370DB;}#d-933c66ecf069162b g.classGroup line{stroke:#9370DB;stroke-width:1;}#d-933c66ecf069162b .classLabel .box{stroke:none;stroke-width:0;fill:#ECECFF;opacity:0.5;}#d-933c66ecf069162b .classLabel .label{fill:#9370DB;font-size:10px;}#d-933c66ecf069162b .relation{stroke:#333333;stroke-width:1;fill:none;}#d-933c66ecf069162b .dashed-line{stroke-dasharray:3;}#d-933c66ecf069162b .dotted-line{stroke-dasharray:1 2;}#d-933c66ecf069162b [id$="-compositionStart"],#d-933c66ecf069162b .composition{fill:#333333!important;stroke:#333333!important;stroke-width:1;}#d-933c66ecf069162b [id$="-compositionEnd"],#d-933c66ecf069162b .composition{fill:#333333!important;stroke:#333333!important;stroke-width:1;}#d-933c66ecf069162b [id$="-dependencyStart"],#d-933c66ecf069162b .dependency{fill:#333333!important;stroke:#333333!important;stroke-width:1;}#d-933c66ecf069162b [id$="-dependencyEnd"],#d-933c66ecf069162b .dependency{fill:#333333!important;stroke:#333333!important;stroke-width:1;}#d-933c66ecf069162b [id$="-extensionStart"],#d-933c66ecf069162b .extension{fill:transparent!important;stroke:#333333!important;stroke-width:1;}#d-933c66ecf069162b [id$="-extensionEnd"],#d-933c66ecf069162b .extension{fill:transparent!important;stroke:#333333!important;stroke-width:1;}#d-933c66ecf069162b [id$="-aggregationStart"],#d-933c66ecf069162b .aggregation{fill:transparent!important;stroke:#333333!important;stroke-width:1;}#d-933c66ecf069162b [id$="-aggregationEnd"],#d-933c66ecf069162b .aggregation{fill:transparent!important;stroke:#333333!important;stroke-width:1;}#d-933c66ecf069162b [id$="-lollipopStart"],#d-933c66ecf069162b .lollipop{fill:#ECECFF!important;stroke:#333333!important;stroke-width:1;}#d-933c66ecf069162b [id$="-lollipopEnd"],#d-933c66ecf069162b .lollipop{fill:#ECECFF!important;stroke:#333333!important;stroke-width:1;}#d-933c66ecf069162b .edgeTerminals{font-size:11px;line-height:initial;}#d-933c66ecf069162b .classTitleText{text-anchor:middle;font-size:18px;fill:#333;}#d-933c66ecf069162b .edgeLabel[data-look="neo"]{background-color:rgba(232,232,232, 0.8);text-align:center;}#d-933c66ecf069162b .edgeLabel[data-look="neo"] p{background-color:rgba(232,232,232, 0.8);}#d-933c66ecf069162b .edgeLabel[data-look="neo"] rect{opacity:0.5;background-color:rgba(232,232,232, 0.8);fill:rgba(232,232,232, 0.8);}#d-933c66ecf069162b .label-icon{display:inline-block;height:1em;overflow:visible;vertical-align:-0.125em;}#d-933c66ecf069162b .node .label-icon path{fill:currentColor;stroke:revert;stroke-width:revert;}#d-933c66ecf069162b .node .neo-node{stroke:#9370DB;}#d-933c66ecf069162b [data-look="neo"].node rect,#d-933c66ecf069162b [data-look="neo"].cluster rect,#d-933c66ecf069162b [data-look="neo"].node polygon{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d-933c66ecf069162b [data-look="neo"].swimlane.cluster rect{filter:none;}#d-933c66ecf069162b [data-look="neo"].node path{stroke:#9370DB;stroke-width:1px;}#d-933c66ecf069162b [data-look="neo"].node .outer-path{filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d-933c66ecf069162b [data-look="neo"].node .neo-line path{stroke:#9370DB;filter:none;}#d-933c66ecf069162b [data-look="neo"].node circle{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d-933c66ecf069162b [data-look="neo"].node circle .state-start{fill:#000000;}#d-933c66ecf069162b [data-look="neo"].icon-shape .icon{fill:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d-933c66ecf069162b [data-look="neo"].icon-shape .icon-neo path{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d-933c66ecf069162b :root{--mermaid-font-family:"trebuchet ms",verdana,arial,sans-serif;}</style><g><defs><marker id="d-933c66ecf069162b_classDiagram-aggregationStart" class="marker aggregation classDiagram" refX="18" refY="7" markerWidth="190" markerHeight="240" orient="auto" markerUnits="userSpaceOnUse"><path d="M 18,7 L9,13 L1,7 L9,1 Z"/></marker></defs><defs><marker id="d-933c66ecf069162b_classDiagram-aggregationEnd" class="marker aggregation classDiagram" refX="1" refY="7" markerWidth="20" markerHeight="28" orient="auto" markerUnits="userSpaceOnUse"><path d="M 18,7 L9,13 L1,7 L9,1 Z"/></marker></defs><defs><marker id="d-933c66ecf069162b_classDiagram-aggregationStart-margin" class="marker aggregation classDiagram" refX="15" refY="7" markerWidth="190" markerHeight="240" orient="auto" markerUnits="userSpaceOnUse"><path d="M 18,7 L9,13 L1,7 L9,1 Z" style="stroke-width: 2;"/></marker></defs><defs><marker id="d-933c66ecf069162b_classDiagram-aggregationEnd-margin" class="marker aggregation classDiagram" refX="1" refY="7" markerWidth="20" markerHeight="28" orient="auto" markerUnits="userSpaceOnUse"><path d="M 18,7 L9,13 L1,7 L9,1 Z" style="stroke-width: 2;"/></marker></defs><defs><marker id="d-933c66ecf069162b_classDiagram-extensionStart" class="marker extension classDiagram" refX="18" refY="7" markerWidth="20" markerHeight="28" orient="auto" markerUnits="userSpaceOnUse"><path d="M 1,7 L18,13 V 1 Z"/></marker></defs><defs><marker id="d-933c66ecf069162b_classDiagram-extensionEnd" class="marker extension classDiagram" refX="1" refY="7" markerWidth="20" markerHeight="28" orient="auto" markerUnits="userSpaceOnUse"><path d="M 1,1 V 13 L18,7 Z"/></marker></defs><marker id="d-933c66ecf069162b_classDiagram-extensionStart-margin" class="marker extension classDiagram" refX="18" refY="7" markerWidth="20" markerHeight="28" orient="auto" markerUnits="userSpaceOnUse" viewBox="0 0 20 14"><polygon points="10,7 18,13 18,1" style="stroke-width: 2; stroke-dasharray: 0;"/></marker><defs><marker id="d-933c66ecf069162b_classDiagram-extensionEnd-margin" class="marker extension classDiagram" refX="9" refY="7" markerWidth="20" markerHeight="28" orient="auto" markerUnits="userSpaceOnUse" viewBox="0 0 20 14"><polygon points="10,1 10,13 18,7" style="stroke-width: 2; stroke-dasharray: 0;"/></marker></defs><defs><marker id="d-933c66ecf069162b_classDiagram-compositionStart" class="marker composition classDiagram" refX="18" refY="7" markerWidth="190" markerHeight="240" orient="auto" markerUnits="userSpaceOnUse"><path d="M 18,7 L9,13 L1,7 L9,1 Z"/></marker></defs><defs><marker id="d-933c66ecf069162b_classDiagram-compositionEnd" class="marker composition classDiagram" refX="1" refY="7" markerWidth="20" markerHeight="28" orient="auto" markerUnits="userSpaceOnUse"><path d="M 18,7 L9,13 L1,7 L9,1 Z"/></marker></defs><defs><marker id="d-933c66ecf069162b_classDiagram-compositionStart-margin" class="marker composition classDiagram" refX="15" refY="7" markerWidth="190" markerHeight="240" orient="auto" markerUnits="userSpaceOnUse"><path viewBox="0 0 15 15" d="M 18,7 L9,13 L1,7 L9,1 Z" style="stroke-width: 0;"/></marker></defs><defs><marker id="d-933c66ecf069162b_classDiagram-compositionEnd-margin" class="marker composition classDiagram" refX="3.5" refY="7" markerWidth="20" markerHeight="28" orient="auto" markerUnits="userSpaceOnUse"><path d="M 18,7 L9,13 L1,7 L9,1 Z" style="stroke-width: 0;"/></marker></defs><defs><marker id="d-933c66ecf069162b_classDiagram-dependencyStart" class="marker dependency classDiagram" refX="6" refY="7" markerWidth="190" markerHeight="240" orient="auto" markerUnits="userSpaceOnUse"><path d="M 5,7 L9,13 L1,7 L9,1 Z"/></marker></defs><defs><marker id="d-933c66ecf069162b_classDiagram-dependencyEnd" class="marker dependency classDiagram" refX="13" refY="7" markerWidth="20" markerHeight="28" orient="auto" markerUnits="userSpaceOnUse"><path d="M 18,7 L9,13 L14,7 L9,1 Z"/></marker></defs><defs><marker id="d-933c66ecf069162b_classDiagram-dependencyStart-margin" class="marker dependency classDiagram" refX="4" refY="7" markerWidth="190" markerHeight="240" orient="auto" markerUnits="userSpaceOnUse"><path d="M 5,7 L9,13 L1,7 L9,1 Z" style="stroke-width: 0;"/></marker></defs><defs><marker id="d-933c66ecf069162b_classDiagram-dependencyEnd-margin" class="marker dependency classDiagram" refX="16" refY="7" markerWidth="20" markerHeight="28" orient="auto" markerUnits="userSpaceOnUse"><path d="M 18,7 L9,13 L14,7 L9,1 Z" style="stroke-width: 0;"/></marker></defs><defs><marker id="d-933c66ecf069162b_classDiagram-lollipopStart" class="marker lollipop classDiagram" refX="13" refY="7" markerWidth="190" markerHeight="240" orient="auto" markerUnits="userSpaceOnUse"><circle fill="transparent" cx="7" cy="7" r="6"/></marker></defs><defs><marker id="d-933c66ecf069162b_classDiagram-lollipopEnd" class="marker lollipop classDiagram" refX="1" refY="7" markerWidth="190" markerHeight="240" orient="auto" markerUnits="userSpaceOnUse"><circle fill="transparent" cx="7" cy="7" r="6"/></marker></defs><defs><marker id="d-933c66ecf069162b_classDiagram-lollipopStart-margin" class="marker lollipop classDiagram" refX="13" refY="7" markerWidth="190" markerHeight="240" orient="auto" markerUnits="userSpaceOnUse"><circle fill="transparent" cx="7" cy="7" r="6" stroke-width="2"/></marker></defs><defs><marker id="d-933c66ecf069162b_classDiagram-lollipopEnd-margin" class="marker lollipop classDiagram" refX="1" refY="7" markerWidth="190" markerHeight="240" orient="auto" markerUnits="userSpaceOnUse"><circle fill="transparent" cx="7" cy="7" r="6" stroke-width="2"/></marker></defs><g class="root"><g class="clusters"/><g class="edgePaths"><path d="M165.27,152L165.27,162.167C165.27,172.333,165.27,192.667,165.27,209C165.27,225.333,165.27,237.667,165.27,243.833L165.27,250" id="d-933c66ecf069162b-id_TimeSeries_TrendFit_4" class="edge-thickness-normal edge-pattern-solid relation" style=";;;" data-edge="true" data-et="edge" data-id="id_TimeSeries_TrendFit_4" data-points="W3sieCI6MTY1LjI2OTUzMTI1LCJ5IjoxNTJ9LHsieCI6MTY1LjI2OTUzMTI1LCJ5IjoyMTN9LHsieCI6MTY1LjI2OTUzMTI1LCJ5IjoyNTB9XQ==" data-look="classic"/><path d="M462.033,176L459.003,184C455.973,192,449.912,208,463.549,216C477.185,224,510.518,224,524.155,216C537.791,208,531.73,192,528.7,184L525.67,176" id="d-933c66ecf069162b-id_Matrix_Matrix_3" class="edge-thickness-normal edge-pattern-solid relation" style=";;;" data-edge="true" data-et="edge" data-id="id_Matrix_Matrix_3" data-points="W3sieCI6NDYyLjAzMzM4MDY4MTgxODIsInkiOjE3Nn0seyJ4Ijo0NDMuODUxNTYyNSwieSI6MjI0fSx7IngiOjU0My44NTE1NjI1LCJ5IjoyMjR9LHsieCI6NTI1LjY2OTc0NDMxODE4MTksInkiOjE3Nn1d" data-look="classic"/></g><g class="edgeLabels"><g class="edgeLabel" transform="translate(493.8515625, 240)"><g class="label" data-id="id_Matrix_Matrix_3" transform="translate(-55.03125, -12)"><foreignObject width="110.0625" height="24"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel"><p>right factor of</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(165.26953125, 213)"><g class="label" data-id="id_TimeSeries_TrendFit_4" transform="translate(-31.890625, -12)"><foreignObject width="63.78125" height="24"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel"><p>fitted to</p></span></div></foreignObject></g></g><g class="edgeTerminals" transform="translate(428.8515612500001, 193.49999892857144)"><g class="inner" transform="translate(-9.75, -8.25)"><foreignObject width="19.5" height="16.5" style="width: 36px; height: 12px;"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5;"><span class="edgeLabel"><p>0..*</p></span></div></foreignObject></g></g><g class="edgeTerminals" transform="translate(150.26953062500002, 169.4999994642857)"><g class="inner" transform="translate(-3.5, -8.25)"><foreignObject width="7" height="16.5" style="width: 9px; height: 12px;"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5;"><span class="edgeLabel"><p>1</p></span></div></foreignObject></g></g><g class="edgeTerminals" transform="translate(523.85156125, 188.49999892857142)"><g class="inner" transform="translate(-10.5, -8.25)"/><foreignObject width="21" height="16.5" style="width: 36px; height: 12px;"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5;"><span class="edgeLabel"><p>0..1</p></span></div></foreignObject></g><g class="edgeTerminals" transform="translate(175.26953062500002, 227.4999994642857)"><g class="inner" transform="translate(-9.75, -8.25)"/><foreignObject width="19.5" height="16.5" style="width: 36px; height: 12px;"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5;"><span class="edgeLabel"><p>0..*</p></span></div></foreignObject></g></g><g class="nodes"><g class="node default" id="d-933c66ecf069162b-classId-Matrix-0" data-look="classic" transform="translate(493.8515625, 92)"><g class="basic label-container outer-path"><path d="M-121.3125 -84 L121.3125 -84 L121.3125 84 L-121.3125 84" stroke="none" stroke-width="0" fill="#ECECFF" style=""/><path d="M-121.3125 -84 C-46.99975756722158 -84, 27.312984865556842 -84, 121.3125 -84 M-121.3125 -84 C-53.58767680689594 -84, 14.137146386208116 -84, 121.3125 -84 M121.3125 -84 C121.3125 -28.707601379451198, 121.3125 26.584797241097604, 121.3125 84 M121.3125 -84 C121.3125 -22.324476379612776, 121.3125 39.35104724077445, 121.3125 84 M121.3125 84 C49.27016461662244 84, -22.772170766755124 84, -121.3125 84 M121.3125 84 C71.43031715870427 84, 21.548134317408554 84, -121.3125 84 M-121.3125 84 C-121.3125 38.581242099025545, -121.3125 -6.837515801948911, -121.3125 -84 M-121.3125 84 C-121.3125 47.0487952637688, -121.3125 10.097590527537605, -121.3125 -84" stroke="#9370DB" stroke-width="1.3" fill="none" stroke-dasharray="0 0" style=""/></g><g class="annotation-group text" transform="translate(0, -60)"/><g class="label-group text" transform="translate(-29.03125, -60)"><g class="label" style="font-weight: bolder" transform="translate(0,-12)"><foreignObject width="58.0625" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 100px; text-align: center;"><span class="nodeLabel markdown-node-label" style=""><p>Matrix</p></span></div></foreignObject></g></g><g class="members-group text" transform="translate(-109.3125, -12)"><g class="label" style="" transform="translate(0,-12)"><foreignObject width="103.453125" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 159px; text-align: center;"><span class="nodeLabel markdown-node-label" style=""><p>+Count rows</p></span></div></foreignObject></g><g class="label" style="" transform="translate(0,12)"><foreignObject width="133.25" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 189px; text-align: center;"><span class="nodeLabel markdown-node-label" style=""><p>+Count columns</p></span></div></foreignObject></g><g class="label" style="" transform="translate(0,36)"><foreignObject width="189.59375" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 281px; text-align: center;"><span class="nodeLabel markdown-node-label" style=""><p>+List&lt;Number&gt; values</p></span></div></foreignObject></g></g><g class="methods-group text" transform="translate(-109.3125, 84)"/><g class="divider" style=""><path d="M-121.3125 -36 C-29.923976431343377 -35.99962333426659, 61.46454713731325 -35.99924666853318, 121.3125 -35.999 M-121.3125 -36 C-26.438843566863724 -35.99960896998894, 68.43481286627255 -35.99921793997788, 121.3125 -35.999" stroke="#9370DB" stroke-width="1.3" fill="none" stroke-dasharray="0 0" style=""/></g><g class="divider" style=""><path d="M-121.3125 60 C-56.099109581982546 60.00026878264984, 9.114280836034908 60.00053756529968, 121.3125 60.001 M-121.3125 60 C-32.376895360859606 60.0003665558151, 56.55870927828079 60.000733111630204, 121.3125 60.001" stroke="#9370DB" stroke-width="1.3" fill="none" stroke-dasharray="0 0" style=""/></g></g><g class="node default" id="d-933c66ecf069162b-classId-TimeSeries-1" data-look="classic" transform="translate(165.26953125, 92)"><g class="basic label-container outer-path"><path d="M-157.26953125 -60 L157.26953125 -60 L157.26953125 60 L-157.26953125 60" stroke="none" stroke-width="0" fill="#ECECFF" style=""/><path d="M-157.26953125 -60 C-61.58162144052737 -60, 34.10628836894526 -60, 157.26953125 -60 M-157.26953125 -60 C-49.359166300388125 -60, 58.55119864922375 -60, 157.26953125 -60 M157.26953125 -60 C157.26953125 -24.780879974519742, 157.26953125 10.438240050960516, 157.26953125 60 M157.26953125 -60 C157.26953125 -15.841318486621986, 157.26953125 28.317363026756027, 157.26953125 60 M157.26953125 60 C65.82921147077695 60, -25.61110830844609 60, -157.26953125 60 M157.26953125 60 C61.527167988079185 60, -34.21519527384163 60, -157.26953125 60 M-157.26953125 60 C-157.26953125 25.41202812061607, -157.26953125 -9.175943758767858, -157.26953125 -60 M-157.26953125 60 C-157.26953125 15.80087483305364, -157.26953125 -28.39825033389272, -157.26953125 -60" stroke="#9370DB" stroke-width="1.3" fill="none" stroke-dasharray="0 0" style=""/></g><g class="annotation-group text" transform="translate(0, -36)"/><g class="label-group text" transform="translate(-50.0234375, -36)"><g class="label" style="font-weight: bolder" transform="translate(0,-12)"><foreignObject width="100.046875" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 139px; text-align: center;"><span class="nodeLabel markdown-node-label" style=""><p>TimeSeries</p></span></div></foreignObject></g></g><g class="members-group text" transform="translate(-145.26953125, 12)"><g class="label" style="" transform="translate(0,-12)"><foreignObject width="240.515625" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 332px; text-align: center;"><span class="nodeLabel markdown-node-label" style=""><p>+List&lt;Number&gt; observations</p></span></div></foreignObject></g></g><g class="methods-group text" transform="translate(-145.26953125, 60)"/><g class="divider" style=""><path d="M-157.26953125 -12 C-89.56956112845045 -11.999784764507202, -21.86959100690089 -11.999569529014403, 157.26953125 -11.999 M-157.26953125 -12 C-91.10776865076929 -11.99978965486171, -24.946006051538575 -11.99957930972342, 157.26953125 -11.999" stroke="#9370DB" stroke-width="1.3" fill="none" stroke-dasharray="0 0" style=""/></g><g class="divider" style=""><path d="M-157.26953125 36 C-56.75997430789536 36.00031954554752, 43.749582634209276 36.00063909109503, 157.26953125 36.001 M-157.26953125 36 C-82.37247973731667 36.00023811685238, -7.475428224633333 36.00047623370476, 157.26953125 36.001" stroke="#9370DB" stroke-width="1.3" fill="none" stroke-dasharray="0 0" style=""/></g></g><g class="node default" id="d-933c66ecf069162b-classId-TrendFit-2" data-look="classic" transform="translate(165.26953125, 322)"><g class="basic label-container outer-path"><path d="M-145.34375 -72 L145.34375 -72 L145.34375 72 L-145.34375 72" stroke="none" stroke-width="0" fill="#ECECFF" style=""/><path d="M-145.34375 -72 C-50.91200396690839 -72, 43.51974206618323 -72, 145.34375 -72 M-145.34375 -72 C-65.5322281899411 -72, 14.279293620117812 -72, 145.34375 -72 M145.34375 -72 C145.34375 -22.516555760130423, 145.34375 26.966888479739154, 145.34375 72 M145.34375 -72 C145.34375 -22.118891883517364, 145.34375 27.762216232965272, 145.34375 72 M145.34375 72 C40.61278153534221 72, -64.11818692931558 72, -145.34375 72 M145.34375 72 C34.155967764246185 72, -77.03181447150763 72, -145.34375 72 M-145.34375 72 C-145.34375 25.768685498871477, -145.34375 -20.462629002257046, -145.34375 -72 M-145.34375 72 C-145.34375 18.385161245450945, -145.34375 -35.22967750909811, -145.34375 -72" stroke="#9370DB" stroke-width="1.3" fill="none" stroke-dasharray="0 0" style=""/></g><g class="annotation-group text" transform="translate(0, -48)"/><g class="label-group text" transform="translate(-37.40625, -48)"><g class="label" style="font-weight: bolder" transform="translate(0,-12)"><foreignObject width="74.8125" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 114px; text-align: center;"><span class="nodeLabel markdown-node-label" style=""><p>TrendFit</p></span></div></foreignObject></g></g><g class="members-group text" transform="translate(-133.34375, 0)"><g class="label" style="" transform="translate(0,-12)"><foreignObject width="122.078125" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 177px; text-align: center;"><span class="nodeLabel markdown-node-label" style=""><p>+Count degree</p></span></div></foreignObject></g><g class="label" style="" transform="translate(0,12)"><foreignObject width="229.28125" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 321px; text-align: center;"><span class="nodeLabel markdown-node-label" style=""><p>+List&lt;Number&gt; coefficients</p></span></div></foreignObject></g></g><g class="methods-group text" transform="translate(-133.34375, 72)"/><g class="divider" style=""><path d="M-145.34375 -24 C-47.309237030445786 -23.999662749471614, 50.72527593910843 -23.999325498943232, 145.34375 -23.999 M-145.34375 -24 C-49.392981252349344 -23.99966991780263, 46.55778749530131 -23.999339835605262, 145.34375 -23.999" stroke="#9370DB" stroke-width="1.3" fill="none" stroke-dasharray="0 0" style=""/></g><g class="divider" style=""><path d="M-145.34375 48 C-48.77416336162371 48.00033221100542, 47.79542327675259 48.00066442201084, 145.34375 48.001 M-145.34375 48 C-45.20479322254069 48.000344490068464, 54.93416355491863 48.000688980136935, 145.34375 48.001" stroke="#9370DB" stroke-width="1.3" fill="none" stroke-dasharray="0 0" style=""/></g></g><g class="label edgeLabel" id="Matrix---Matrix---1" transform="translate(427.25742187537253, 322)"><rect width="0.1" height="0.1"/><g class="label" style="" transform="translate(0, 0)"><rect/><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 10px; text-align: center;"><span class="nodeLabel"></span></div></foreignObject></g></g><g class="label edgeLabel" id="Matrix---Matrix---2" transform="translate(493.8515625, 468.05000000074506)"><rect width="0.1" height="0.1"/><g class="label" style="" transform="translate(0, 0)"><rect/><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 10px; text-align: center;"><span class="nodeLabel"></span></div></foreignObject></g></g></g></g></g><defs><filter id="d-933c66ecf069162b-drop-shadow" height="130%" width="130%"><feDropShadow dx="4" dy="4" stdDeviation="0" flood-opacity="0.06" flood-color="#000000"/></filter></defs><defs><filter id="d-933c66ecf069162b-drop-shadow-small" height="150%" width="150%"><feDropShadow dx="2" dy="2" stdDeviation="0" flood-opacity="0.06" flood-color="#000000"/></filter></defs></svg>
+</figure>
+<p>Read the matrix associations from the derived matrix: a transpose is the
+transpose of exactly one source, and a source may have any number of
+transposes; a product has exactly one left factor and one right factor, and
+a matrix may be a factor of any number of products. A matrix made directly
+is derived from nothing. A trend fit belongs to the one time series it was
+fitted to. Nothing is stored: every matrix and fit lives in the developer's
+program.</p>
+<h3 id="invariants">Invariants</h3>
+<p>These hold in every state the library can reach.</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Rule</th>
+<th>Requirement</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>INV-1</td>
+<td>Every matrix has non-negative rows and columns</td>
+<td>R-3</td>
+</tr>
+<tr>
+<td>INV-2</td>
+<td>A transpose has its source's columns as rows and its source's rows as columns</td>
+<td>R-2</td>
+</tr>
+<tr>
+<td>INV-3</td>
+<td>A product has both factors; the left factor's columns equal the right factor's rows; the product has the left's rows and the right's columns</td>
+<td>R-1, R-2</td>
+</tr>
+<tr>
+<td>INV-4</td>
+<td>A matrix is a transpose or a product, never both; only existing matrices are derived, and only from existing matrices</td>
+<td>R-4</td>
+</tr>
+<tr>
+<td>INV-5</td>
+<td>A produced fit asked for at least one coefficient and for no more coefficients than its series has observations</td>
+<td>R-6</td>
+</tr>
+</tbody>
+</table>
+<p>Configuration rules, true for data that never changes: a matrix's shape never
+changes once made; a time series has a non-negative number of observations;
+times run 1, 2, …, n.</p>
+<hr>
+<h2 id="5-behaviour">5. Behaviour</h2>
+<h3 id="actions">Actions</h3>
+<p>Each action has a guard (when it may happen) and an effect (what changes).
+Everything not mentioned stays the same.</p>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Use case / message</th>
+<th>Guard</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>create</td>
+<td>UC-4 / SD-1 <code>New(4, 3)</code></td>
+<td>Rows and columns not negative (else the program stops)</td>
+<td>A new zero matrix of that shape exists</td>
+</tr>
+<tr>
+<td>scale</td>
+<td>UC-5</td>
+<td>None</td>
+<td>Every value multiplied by the number; shape unchanged</td>
+</tr>
+<tr>
+<td>shift</td>
+<td>UC-5 / SD-1 <code>shift(10)</code></td>
+<td>None</td>
+<td>The number added to every value; shape unchanged</td>
+</tr>
+<tr>
+<td>clear</td>
+<td>UC-5</td>
+<td>None</td>
+<td>Every value zero; shape unchanged</td>
+</tr>
+<tr>
+<td>transpose</td>
+<td>UC-3 / SD-1 <code>transpose()</code>, SD-2 <code>transpose(design)</code></td>
+<td>Source exists</td>
+<td>A new matrix with the swapped shape exists, the transpose of the source</td>
+</tr>
+<tr>
+<td>multiply</td>
+<td>UC-2 / SD-1 <code>multiply(transpose)</code>, SD-2 <code>multiply(...)</code></td>
+<td>Both factors exist; left's columns equal right's rows (else refused, UC-2 ext. 2a)</td>
+<td>A new matrix with the left's rows and the right's columns exists, the product of the two</td>
+</tr>
+<tr>
+<td>print</td>
+<td>UC-6 / SD-1 <code>print()</code></td>
+<td>None</td>
+<td>Values shown on the terminal, row by row, four decimals; nothing changes</td>
+</tr>
+<tr>
+<td>greet</td>
+<td>UC-7 / SD-1 <code>start</code>, <code>greeting</code></td>
+<td>None</td>
+<td>A greeting shown on the terminal; nothing changes. Not modelled</td>
+</tr>
+<tr>
+<td>build design matrix</td>
+<td>UC-1 / SD-2 <code>build design matrix</code></td>
+<td>The fit's guard held</td>
+<td>A matrix of one row per observation and one column per coefficient, holding the powers of each time. Not modelled beyond the fit</td>
+</tr>
+<tr>
+<td>fit trend</td>
+<td>UC-1 / SD-2 <code>fit(observations, degree)</code></td>
+<td>At least one coefficient asked; no more coefficients than observations (else refused, UC-1 ext. 2a, 2b)</td>
+<td>The coefficients are returned</td>
+</tr>
+<tr>
+<td>invert</td>
+<td>UC-1 / SD-2 <code>invert(normal)</code></td>
+<td>Not offered today (D-4); not modelled</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<h3 id="sd-1-run-demonstration-uc-7-uc-4-uc-5-uc-3-uc-2-uc-6">SD-1: Run Demonstration (UC-7, UC-4, UC-5, UC-3, UC-2, UC-6)</h3>
+<figure class="diagram" id="d-8626368b774402b2">
+<svg id="d-8626368b774402b2" width="100%" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" style="max-width: 1622px; background-color: white;" viewBox="-50 -10 1622 1297" role="graphics-document document" aria-roledescription="sequence"><g><rect x="1272" y="1211" fill="#eaeaea" stroke="#666" width="150" height="65" name="P" rx="3" ry="3" class="actor actor-bottom"/><text x="1347" y="1243.5" dominant-baseline="central" alignment-baseline="central" class="actor actor-box" style="text-anchor: middle; font-size: 16px; font-weight: 400;"><tspan x="1347" dy="0">:Matrix</tspan></text></g><g><rect x="997" y="1211" fill="#eaeaea" stroke="#666" width="150" height="65" name="T" rx="3" ry="3" class="actor actor-bottom"/><text x="1072" y="1243.5" dominant-baseline="central" alignment-baseline="central" class="actor actor-box" style="text-anchor: middle; font-size: 16px; font-weight: 400;"><tspan x="1072" dy="0">:Matrix</tspan></text></g><g/><g><rect x="468" y="1211" fill="#eaeaea" stroke="#666" width="150" height="65" name="M" rx="3" ry="3" class="actor actor-bottom"/><text x="543" y="1243.5" dominant-baseline="central" alignment-baseline="central" class="actor actor-box" style="text-anchor: middle; font-size: 16px; font-weight: 400;"><tspan x="543" dy="0">:Matrix</tspan></text></g><g><rect x="200" y="1211" fill="#eaeaea" stroke="#666" width="212" height="65" name="Demo" rx="3" ry="3" class="actor actor-bottom"/><text x="306" y="1243.5" dominant-baseline="central" alignment-baseline="central" class="actor actor-box" style="text-anchor: middle; font-size: 16px; font-weight: 400;"><tspan x="306" dy="0">:DemonstrationProgram</tspan></text></g><g/><g><line id="actor5" x1="1347" y1="847" x2="1347" y2="1211" class="actor-line 200" stroke-width="0.5px" stroke="#999" name="P" data-et="life-line" data-id="P"/><g id="root-5" data-et="participant" data-type="participant" data-id="P"><rect x="1272" y="782" fill="#eaeaea" stroke="#666" width="150" height="65" name="P" rx="3" ry="3" class="actor actor-top"/><text x="1347" y="814.5" dominant-baseline="central" alignment-baseline="central" class="actor actor-box" style="text-anchor: middle; font-size: 16px; font-weight: 400;"><tspan x="1347" dy="0">:Matrix</tspan></text></g></g><g><line id="actor4" x1="1072" y1="529.5" x2="1072" y2="1211" class="actor-line 200" stroke-width="0.5px" stroke="#999" name="T" data-et="life-line" data-id="T"/><g id="root-4" data-et="participant" data-type="participant" data-id="T"><rect x="997" y="464.5" fill="#eaeaea" stroke="#666" width="150" height="65" name="T" rx="3" ry="3" class="actor actor-top"/><text x="1072" y="497" dominant-baseline="central" alignment-baseline="central" class="actor actor-box" style="text-anchor: middle; font-size: 16px; font-weight: 400;"><tspan x="1072" dy="0">:Matrix</tspan></text></g></g><g><line id="actor3" x1="770" y1="80" x2="770" y2="1211" class="actor-line 200" stroke-width="0.5px" stroke="#999" name="Term" data-et="life-line" data-id="Term"/></g><g><line id="actor2" x1="543" y1="65" x2="543" y2="1211" class="actor-line 200" stroke-width="0.5px" stroke="#999" name="M" data-et="life-line" data-id="M"/><g id="root-2" data-et="participant" data-type="participant" data-id="M"><rect x="468" y="0" fill="#eaeaea" stroke="#666" width="150" height="65" name="M" rx="3" ry="3" class="actor actor-top"/><text x="543" y="32.5" dominant-baseline="central" alignment-baseline="central" class="actor actor-box" style="text-anchor: middle; font-size: 16px; font-weight: 400;"><tspan x="543" dy="0">:Matrix</tspan></text></g></g><g><line id="actor1" x1="306" y1="65" x2="306" y2="1211" class="actor-line 200" stroke-width="0.5px" stroke="#999" name="Demo" data-et="life-line" data-id="Demo"/><g id="root-1" data-et="participant" data-type="participant" data-id="Demo"><rect x="200" y="0" fill="#eaeaea" stroke="#666" width="212" height="65" name="Demo" rx="3" ry="3" class="actor actor-top"/><text x="306" y="32.5" dominant-baseline="central" alignment-baseline="central" class="actor actor-box" style="text-anchor: middle; font-size: 16px; font-weight: 400;"><tspan x="306" dy="0">:DemonstrationProgram</tspan></text></g></g><g><line id="actor0" x1="75" y1="80" x2="75" y2="1211" class="actor-line 200" stroke-width="0.5px" stroke="#999" name="Dev" data-et="life-line" data-id="Dev"/></g><style>#d-8626368b774402b2{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;fill:#333;}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}@keyframes dash{to{stroke-dashoffset:0;}}#d-8626368b774402b2 .edge-animation-slow{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 50s linear infinite;stroke-linecap:round;}#d-8626368b774402b2 .edge-animation-fast{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 20s linear infinite;stroke-linecap:round;}#d-8626368b774402b2 .error-icon{fill:#552222;}#d-8626368b774402b2 .error-text{fill:#552222;stroke:#552222;}#d-8626368b774402b2 .edge-thickness-normal{stroke-width:1px;}#d-8626368b774402b2 .edge-thickness-thick{stroke-width:3.5px;}#d-8626368b774402b2 .edge-pattern-solid{stroke-dasharray:0;}#d-8626368b774402b2 .edge-thickness-invisible{stroke-width:0;fill:none;}#d-8626368b774402b2 .edge-pattern-dashed{stroke-dasharray:3;}#d-8626368b774402b2 .edge-pattern-dotted{stroke-dasharray:2;}#d-8626368b774402b2 .marker{fill:#333333;stroke:#333333;}#d-8626368b774402b2 .marker.cross{stroke:#333333;}#d-8626368b774402b2 svg{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;}#d-8626368b774402b2 p{margin:0;}#d-8626368b774402b2 .actor{stroke:#9370DB;fill:#ECECFF;stroke-width:1;}#d-8626368b774402b2 rect.actor.outer-path[data-look="neo"]{filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d-8626368b774402b2 rect.note[data-look="neo"]{stroke:#aaaa33;fill:#fff5ad;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d-8626368b774402b2 text.actor&gt;tspan{fill:black;stroke:none;}#d-8626368b774402b2 .actor-line{stroke:#9370DB;}#d-8626368b774402b2 .innerArc{stroke-width:1.5;stroke-dasharray:none;}#d-8626368b774402b2 .messageLine0{stroke-width:1.5;stroke-dasharray:none;stroke:#333;}#d-8626368b774402b2 .messageLine1{stroke-width:1.5;stroke-dasharray:2,2;stroke:#333;}#d-8626368b774402b2 [id$="-arrowhead"] path{fill:#333;stroke:#333;}#d-8626368b774402b2 .sequenceNumber{fill:white;}#d-8626368b774402b2 [id$="-sequencenumber"]{fill:#333;}#d-8626368b774402b2 [id$="-crosshead"] path{fill:#333;stroke:#333;}#d-8626368b774402b2 .messageText{fill:#333;stroke:none;}#d-8626368b774402b2 .labelBox{stroke:#9370DB;fill:#ECECFF;filter:none;}#d-8626368b774402b2 .labelText,#d-8626368b774402b2 .labelText&gt;tspan{fill:black;stroke:none;}#d-8626368b774402b2 .loopText,#d-8626368b774402b2 .loopText&gt;tspan{fill:black;stroke:none;}#d-8626368b774402b2 .sectionTitle,#d-8626368b774402b2 .sectionTitle&gt;tspan{fill:black;stroke:none;}#d-8626368b774402b2 .loopLine{stroke-width:2px;stroke-dasharray:2,2;stroke:#9370DB;fill:#9370DB;}#d-8626368b774402b2 .note{stroke:#aaaa33;fill:#fff5ad;}#d-8626368b774402b2 .noteText,#d-8626368b774402b2 .noteText&gt;tspan{fill:black;stroke:none;font-weight:normal;}#d-8626368b774402b2 .activation0{fill:#f4f4f4;stroke:#666;}#d-8626368b774402b2 .activation1{fill:#f4f4f4;stroke:#666;}#d-8626368b774402b2 .activation2{fill:#f4f4f4;stroke:#666;}#d-8626368b774402b2 .actorPopupMenu{position:absolute;}#d-8626368b774402b2 .actorPopupMenuPanel{position:absolute;fill:#ECECFF;box-shadow:0px 8px 16px 0px rgba(0,0,0,0.2);filter:drop-shadow(3px 5px 2px rgb(0 0 0 / 0.4));}#d-8626368b774402b2 .actor-man circle,#d-8626368b774402b2 line{fill:#ECECFF;stroke-width:2px;}#d-8626368b774402b2 g rect.rect{filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));stroke:#9370DB;}#d-8626368b774402b2 .node .neo-node{stroke:#9370DB;}#d-8626368b774402b2 [data-look="neo"].node rect,#d-8626368b774402b2 [data-look="neo"].cluster rect,#d-8626368b774402b2 [data-look="neo"].node polygon{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d-8626368b774402b2 [data-look="neo"].swimlane.cluster rect{filter:none;}#d-8626368b774402b2 [data-look="neo"].node path{stroke:#9370DB;stroke-width:1px;}#d-8626368b774402b2 [data-look="neo"].node .outer-path{filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d-8626368b774402b2 [data-look="neo"].node .neo-line path{stroke:#9370DB;filter:none;}#d-8626368b774402b2 [data-look="neo"].node circle{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d-8626368b774402b2 [data-look="neo"].node circle .state-start{fill:#000000;}#d-8626368b774402b2 [data-look="neo"].icon-shape .icon{fill:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d-8626368b774402b2 [data-look="neo"].icon-shape .icon-neo path{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d-8626368b774402b2 :root{--mermaid-font-family:"trebuchet ms",verdana,arial,sans-serif;}</style><g/><defs><symbol id="d-8626368b774402b2-computer" width="24" height="24"><path transform="scale(.5)" d="M2 2v13h20v-13h-20zm18 11h-16v-9h16v9zm-10.228 6l.466-1h3.524l.467 1h-4.457zm14.228 3h-24l2-6h2.104l-1.33 4h18.45l-1.297-4h2.073l2 6zm-5-10h-14v-7h14v7z"/></symbol></defs><defs><symbol id="d-8626368b774402b2-database" fill-rule="evenodd" clip-rule="evenodd"><path transform="scale(.5)" d="M12.258.001l.256.004.255.005.253.008.251.01.249.012.247.015.246.016.242.019.241.02.239.023.236.024.233.027.231.028.229.031.225.032.223.034.22.036.217.038.214.04.211.041.208.043.205.045.201.046.198.048.194.05.191.051.187.053.183.054.18.056.175.057.172.059.168.06.163.061.16.063.155.064.15.066.074.033.073.033.071.034.07.034.069.035.068.035.067.035.066.035.064.036.064.036.062.036.06.036.06.037.058.037.058.037.055.038.055.038.053.038.052.038.051.039.05.039.048.039.047.039.045.04.044.04.043.04.041.04.04.041.039.041.037.041.036.041.034.041.033.042.032.042.03.042.029.042.027.042.026.043.024.043.023.043.021.043.02.043.018.044.017.043.015.044.013.044.012.044.011.045.009.044.007.045.006.045.004.045.002.045.001.045v17l-.001.045-.002.045-.004.045-.006.045-.007.045-.009.044-.011.045-.012.044-.013.044-.015.044-.017.043-.018.044-.02.043-.021.043-.023.043-.024.043-.026.043-.027.042-.029.042-.03.042-.032.042-.033.042-.034.041-.036.041-.037.041-.039.041-.04.041-.041.04-.043.04-.044.04-.045.04-.047.039-.048.039-.05.039-.051.039-.052.038-.053.038-.055.038-.055.038-.058.037-.058.037-.06.037-.06.036-.062.036-.064.036-.064.036-.066.035-.067.035-.068.035-.069.035-.07.034-.071.034-.073.033-.074.033-.15.066-.155.064-.16.063-.163.061-.168.06-.172.059-.175.057-.18.056-.183.054-.187.053-.191.051-.194.05-.198.048-.201.046-.205.045-.208.043-.211.041-.214.04-.217.038-.22.036-.223.034-.225.032-.229.031-.231.028-.233.027-.236.024-.239.023-.241.02-.242.019-.246.016-.247.015-.249.012-.251.01-.253.008-.255.005-.256.004-.258.001-.258-.001-.256-.004-.255-.005-.253-.008-.251-.01-.249-.012-.247-.015-.245-.016-.243-.019-.241-.02-.238-.023-.236-.024-.234-.027-.231-.028-.228-.031-.226-.032-.223-.034-.22-.036-.217-.038-.214-.04-.211-.041-.208-.043-.204-.045-.201-.046-.198-.048-.195-.05-.19-.051-.187-.053-.184-.054-.179-.056-.176-.057-.172-.059-.167-.06-.164-.061-.159-.063-.155-.064-.151-.066-.074-.033-.072-.033-.072-.034-.07-.034-.069-.035-.068-.035-.067-.035-.066-.035-.064-.036-.063-.036-.062-.036-.061-.036-.06-.037-.058-.037-.057-.037-.056-.038-.055-.038-.053-.038-.052-.038-.051-.039-.049-.039-.049-.039-.046-.039-.046-.04-.044-.04-.043-.04-.041-.04-.04-.041-.039-.041-.037-.041-.036-.041-.034-.041-.033-.042-.032-.042-.03-.042-.029-.042-.027-.042-.026-.043-.024-.043-.023-.043-.021-.043-.02-.043-.018-.044-.017-.043-.015-.044-.013-.044-.012-.044-.011-.045-.009-.044-.007-.045-.006-.045-.004-.045-.002-.045-.001-.045v-17l.001-.045.002-.045.004-.045.006-.045.007-.045.009-.044.011-.045.012-.044.013-.044.015-.044.017-.043.018-.044.02-.043.021-.043.023-.043.024-.043.026-.043.027-.042.029-.042.03-.042.032-.042.033-.042.034-.041.036-.041.037-.041.039-.041.04-.041.041-.04.043-.04.044-.04.046-.04.046-.039.049-.039.049-.039.051-.039.052-.038.053-.038.055-.038.056-.038.057-.037.058-.037.06-.037.061-.036.062-.036.063-.036.064-.036.066-.035.067-.035.068-.035.069-.035.07-.034.072-.034.072-.033.074-.033.151-.066.155-.064.159-.063.164-.061.167-.06.172-.059.176-.057.179-.056.184-.054.187-.053.19-.051.195-.05.198-.048.201-.046.204-.045.208-.043.211-.041.214-.04.217-.038.22-.036.223-.034.226-.032.228-.031.231-.028.234-.027.236-.024.238-.023.241-.02.243-.019.245-.016.247-.015.249-.012.251-.01.253-.008.255-.005.256-.004.258-.001.258.001zm-9.258 20.499v.01l.001.021.003.021.004.022.005.021.006.022.007.022.009.023.01.022.011.023.012.023.013.023.015.023.016.024.017.023.018.024.019.024.021.024.022.025.023.024.024.025.052.049.056.05.061.051.066.051.07.051.075.051.079.052.084.052.088.052.092.052.097.052.102.051.105.052.11.052.114.051.119.051.123.051.127.05.131.05.135.05.139.048.144.049.147.047.152.047.155.047.16.045.163.045.167.043.171.043.176.041.178.041.183.039.187.039.19.037.194.035.197.035.202.033.204.031.209.03.212.029.216.027.219.025.222.024.226.021.23.02.233.018.236.016.24.015.243.012.246.01.249.008.253.005.256.004.259.001.26-.001.257-.004.254-.005.25-.008.247-.011.244-.012.241-.014.237-.016.233-.018.231-.021.226-.021.224-.024.22-.026.216-.027.212-.028.21-.031.205-.031.202-.034.198-.034.194-.036.191-.037.187-.039.183-.04.179-.04.175-.042.172-.043.168-.044.163-.045.16-.046.155-.046.152-.047.148-.048.143-.049.139-.049.136-.05.131-.05.126-.05.123-.051.118-.052.114-.051.11-.052.106-.052.101-.052.096-.052.092-.052.088-.053.083-.051.079-.052.074-.052.07-.051.065-.051.06-.051.056-.05.051-.05.023-.024.023-.025.021-.024.02-.024.019-.024.018-.024.017-.024.015-.023.014-.024.013-.023.012-.023.01-.023.01-.022.008-.022.006-.022.006-.022.004-.022.004-.021.001-.021.001-.021v-4.127l-.077.055-.08.053-.083.054-.085.053-.087.052-.09.052-.093.051-.095.05-.097.05-.1.049-.102.049-.105.048-.106.047-.109.047-.111.046-.114.045-.115.045-.118.044-.12.043-.122.042-.124.042-.126.041-.128.04-.13.04-.132.038-.134.038-.135.037-.138.037-.139.035-.142.035-.143.034-.144.033-.147.032-.148.031-.15.03-.151.03-.153.029-.154.027-.156.027-.158.026-.159.025-.161.024-.162.023-.163.022-.165.021-.166.02-.167.019-.169.018-.169.017-.171.016-.173.015-.173.014-.175.013-.175.012-.177.011-.178.01-.179.008-.179.008-.181.006-.182.005-.182.004-.184.003-.184.002h-.37l-.184-.002-.184-.003-.182-.004-.182-.005-.181-.006-.179-.008-.179-.008-.178-.01-.176-.011-.176-.012-.175-.013-.173-.014-.172-.015-.171-.016-.17-.017-.169-.018-.167-.019-.166-.02-.165-.021-.163-.022-.162-.023-.161-.024-.159-.025-.157-.026-.156-.027-.155-.027-.153-.029-.151-.03-.15-.03-.148-.031-.146-.032-.145-.033-.143-.034-.141-.035-.14-.035-.137-.037-.136-.037-.134-.038-.132-.038-.13-.04-.128-.04-.126-.041-.124-.042-.122-.042-.12-.044-.117-.043-.116-.045-.113-.045-.112-.046-.109-.047-.106-.047-.105-.048-.102-.049-.1-.049-.097-.05-.095-.05-.093-.052-.09-.051-.087-.052-.085-.053-.083-.054-.08-.054-.077-.054v4.127zm0-5.654v.011l.001.021.003.021.004.021.005.022.006.022.007.022.009.022.01.022.011.023.012.023.013.023.015.024.016.023.017.024.018.024.019.024.021.024.022.024.023.025.024.024.052.05.056.05.061.05.066.051.07.051.075.052.079.051.084.052.088.052.092.052.097.052.102.052.105.052.11.051.114.051.119.052.123.05.127.051.131.05.135.049.139.049.144.048.147.048.152.047.155.046.16.045.163.045.167.044.171.042.176.042.178.04.183.04.187.038.19.037.194.036.197.034.202.033.204.032.209.03.212.028.216.027.219.025.222.024.226.022.23.02.233.018.236.016.24.014.243.012.246.01.249.008.253.006.256.003.259.001.26-.001.257-.003.254-.006.25-.008.247-.01.244-.012.241-.015.237-.016.233-.018.231-.02.226-.022.224-.024.22-.025.216-.027.212-.029.21-.03.205-.032.202-.033.198-.035.194-.036.191-.037.187-.039.183-.039.179-.041.175-.042.172-.043.168-.044.163-.045.16-.045.155-.047.152-.047.148-.048.143-.048.139-.05.136-.049.131-.05.126-.051.123-.051.118-.051.114-.052.11-.052.106-.052.101-.052.096-.052.092-.052.088-.052.083-.052.079-.052.074-.051.07-.052.065-.051.06-.05.056-.051.051-.049.023-.025.023-.024.021-.025.02-.024.019-.024.018-.024.017-.024.015-.023.014-.023.013-.024.012-.022.01-.023.01-.023.008-.022.006-.022.006-.022.004-.021.004-.022.001-.021.001-.021v-4.139l-.077.054-.08.054-.083.054-.085.052-.087.053-.09.051-.093.051-.095.051-.097.05-.1.049-.102.049-.105.048-.106.047-.109.047-.111.046-.114.045-.115.044-.118.044-.12.044-.122.042-.124.042-.126.041-.128.04-.13.039-.132.039-.134.038-.135.037-.138.036-.139.036-.142.035-.143.033-.144.033-.147.033-.148.031-.15.03-.151.03-.153.028-.154.028-.156.027-.158.026-.159.025-.161.024-.162.023-.163.022-.165.021-.166.02-.167.019-.169.018-.169.017-.171.016-.173.015-.173.014-.175.013-.175.012-.177.011-.178.009-.179.009-.179.007-.181.007-.182.005-.182.004-.184.003-.184.002h-.37l-.184-.002-.184-.003-.182-.004-.182-.005-.181-.007-.179-.007-.179-.009-.178-.009-.176-.011-.176-.012-.175-.013-.173-.014-.172-.015-.171-.016-.17-.017-.169-.018-.167-.019-.166-.02-.165-.021-.163-.022-.162-.023-.161-.024-.159-.025-.157-.026-.156-.027-.155-.028-.153-.028-.151-.03-.15-.03-.148-.031-.146-.033-.145-.033-.143-.033-.141-.035-.14-.036-.137-.036-.136-.037-.134-.038-.132-.039-.13-.039-.128-.04-.126-.041-.124-.042-.122-.043-.12-.043-.117-.044-.116-.044-.113-.046-.112-.046-.109-.046-.106-.047-.105-.048-.102-.049-.1-.049-.097-.05-.095-.051-.093-.051-.09-.051-.087-.053-.085-.052-.083-.054-.08-.054-.077-.054v4.139zm0-5.666v.011l.001.02.003.022.004.021.005.022.006.021.007.022.009.023.01.022.011.023.012.023.013.023.015.023.016.024.017.024.018.023.019.024.021.025.022.024.023.024.024.025.052.05.056.05.061.05.066.051.07.051.075.052.079.051.084.052.088.052.092.052.097.052.102.052.105.051.11.052.114.051.119.051.123.051.127.05.131.05.135.05.139.049.144.048.147.048.152.047.155.046.16.045.163.045.167.043.171.043.176.042.178.04.183.04.187.038.19.037.194.036.197.034.202.033.204.032.209.03.212.028.216.027.219.025.222.024.226.021.23.02.233.018.236.017.24.014.243.012.246.01.249.008.253.006.256.003.259.001.26-.001.257-.003.254-.006.25-.008.247-.01.244-.013.241-.014.237-.016.233-.018.231-.02.226-.022.224-.024.22-.025.216-.027.212-.029.21-.03.205-.032.202-.033.198-.035.194-.036.191-.037.187-.039.183-.039.179-.041.175-.042.172-.043.168-.044.163-.045.16-.045.155-.047.152-.047.148-.048.143-.049.139-.049.136-.049.131-.051.126-.05.123-.051.118-.052.114-.051.11-.052.106-.052.101-.052.096-.052.092-.052.088-.052.083-.052.079-.052.074-.052.07-.051.065-.051.06-.051.056-.05.051-.049.023-.025.023-.025.021-.024.02-.024.019-.024.018-.024.017-.024.015-.023.014-.024.013-.023.012-.023.01-.022.01-.023.008-.022.006-.022.006-.022.004-.022.004-.021.001-.021.001-.021v-4.153l-.077.054-.08.054-.083.053-.085.053-.087.053-.09.051-.093.051-.095.051-.097.05-.1.049-.102.048-.105.048-.106.048-.109.046-.111.046-.114.046-.115.044-.118.044-.12.043-.122.043-.124.042-.126.041-.128.04-.13.039-.132.039-.134.038-.135.037-.138.036-.139.036-.142.034-.143.034-.144.033-.147.032-.148.032-.15.03-.151.03-.153.028-.154.028-.156.027-.158.026-.159.024-.161.024-.162.023-.163.023-.165.021-.166.02-.167.019-.169.018-.169.017-.171.016-.173.015-.173.014-.175.013-.175.012-.177.01-.178.01-.179.009-.179.007-.181.006-.182.006-.182.004-.184.003-.184.001-.185.001-.185-.001-.184-.001-.184-.003-.182-.004-.182-.006-.181-.006-.179-.007-.179-.009-.178-.01-.176-.01-.176-.012-.175-.013-.173-.014-.172-.015-.171-.016-.17-.017-.169-.018-.167-.019-.166-.02-.165-.021-.163-.023-.162-.023-.161-.024-.159-.024-.157-.026-.156-.027-.155-.028-.153-.028-.151-.03-.15-.03-.148-.032-.146-.032-.145-.033-.143-.034-.141-.034-.14-.036-.137-.036-.136-.037-.134-.038-.132-.039-.13-.039-.128-.041-.126-.041-.124-.041-.122-.043-.12-.043-.117-.044-.116-.044-.113-.046-.112-.046-.109-.046-.106-.048-.105-.048-.102-.048-.1-.05-.097-.049-.095-.051-.093-.051-.09-.052-.087-.052-.085-.053-.083-.053-.08-.054-.077-.054v4.153zm8.74-8.179l-.257.004-.254.005-.25.008-.247.011-.244.012-.241.014-.237.016-.233.018-.231.021-.226.022-.224.023-.22.026-.216.027-.212.028-.21.031-.205.032-.202.033-.198.034-.194.036-.191.038-.187.038-.183.04-.179.041-.175.042-.172.043-.168.043-.163.045-.16.046-.155.046-.152.048-.148.048-.143.048-.139.049-.136.05-.131.05-.126.051-.123.051-.118.051-.114.052-.11.052-.106.052-.101.052-.096.052-.092.052-.088.052-.083.052-.079.052-.074.051-.07.052-.065.051-.06.05-.056.05-.051.05-.023.025-.023.024-.021.024-.02.025-.019.024-.018.024-.017.023-.015.024-.014.023-.013.023-.012.023-.01.023-.01.022-.008.022-.006.023-.006.021-.004.022-.004.021-.001.021-.001.021.001.021.001.021.004.021.004.022.006.021.006.023.008.022.01.022.01.023.012.023.013.023.014.023.015.024.017.023.018.024.019.024.02.025.021.024.023.024.023.025.051.05.056.05.06.05.065.051.07.052.074.051.079.052.083.052.088.052.092.052.096.052.101.052.106.052.11.052.114.052.118.051.123.051.126.051.131.05.136.05.139.049.143.048.148.048.152.048.155.046.16.046.163.045.168.043.172.043.175.042.179.041.183.04.187.038.191.038.194.036.198.034.202.033.205.032.21.031.212.028.216.027.22.026.224.023.226.022.231.021.233.018.237.016.241.014.244.012.247.011.25.008.254.005.257.004.26.001.26-.001.257-.004.254-.005.25-.008.247-.011.244-.012.241-.014.237-.016.233-.018.231-.021.226-.022.224-.023.22-.026.216-.027.212-.028.21-.031.205-.032.202-.033.198-.034.194-.036.191-.038.187-.038.183-.04.179-.041.175-.042.172-.043.168-.043.163-.045.16-.046.155-.046.152-.048.148-.048.143-.048.139-.049.136-.05.131-.05.126-.051.123-.051.118-.051.114-.052.11-.052.106-.052.101-.052.096-.052.092-.052.088-.052.083-.052.079-.052.074-.051.07-.052.065-.051.06-.05.056-.05.051-.05.023-.025.023-.024.021-.024.02-.025.019-.024.018-.024.017-.023.015-.024.014-.023.013-.023.012-.023.01-.023.01-.022.008-.022.006-.023.006-.021.004-.022.004-.021.001-.021.001-.021-.001-.021-.001-.021-.004-.021-.004-.022-.006-.021-.006-.023-.008-.022-.01-.022-.01-.023-.012-.023-.013-.023-.014-.023-.015-.024-.017-.023-.018-.024-.019-.024-.02-.025-.021-.024-.023-.024-.023-.025-.051-.05-.056-.05-.06-.05-.065-.051-.07-.052-.074-.051-.079-.052-.083-.052-.088-.052-.092-.052-.096-.052-.101-.052-.106-.052-.11-.052-.114-.052-.118-.051-.123-.051-.126-.051-.131-.05-.136-.05-.139-.049-.143-.048-.148-.048-.152-.048-.155-.046-.16-.046-.163-.045-.168-.043-.172-.043-.175-.042-.179-.041-.183-.04-.187-.038-.191-.038-.194-.036-.198-.034-.202-.033-.205-.032-.21-.031-.212-.028-.216-.027-.22-.026-.224-.023-.226-.022-.231-.021-.233-.018-.237-.016-.241-.014-.244-.012-.247-.011-.25-.008-.254-.005-.257-.004-.26-.001-.26.001z"/></symbol></defs><defs><symbol id="d-8626368b774402b2-clock" width="24" height="24"><path transform="scale(.5)" d="M12 2c5.514 0 10 4.486 10 10s-4.486 10-10 10-10-4.486-10-10 4.486-10 10-10zm0-2c-6.627 0-12 5.373-12 12s5.373 12 12 12 12-5.373 12-12-5.373-12-12-12zm5.848 12.459c.202.038.202.333.001.372-1.907.361-6.045 1.111-6.547 1.111-.719 0-1.301-.582-1.301-1.301 0-.512.77-5.447 1.125-7.445.034-.192.312-.181.343.014l.985 6.238 5.394 1.011z"/></symbol></defs><defs><marker id="d-8626368b774402b2-arrowhead" refX="7.9" refY="5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto-start-reverse"><path d="M -1 0 L 10 5 L 0 10 z"/></marker></defs><defs><marker id="d-8626368b774402b2-crosshead" markerWidth="15" markerHeight="8" orient="auto" refX="4" refY="4.5"><path fill="none" stroke="#000000" stroke-width="1pt" d="M 1,2 L 6,7 M 6,2 L 1,7" style="stroke-dasharray: 0, 0;"/></marker></defs><defs><marker id="d-8626368b774402b2-filled-head" refX="15.5" refY="7" markerWidth="20" markerHeight="28" orient="auto"><path d="M 18,7 L9,13 L14,7 L9,1 Z"/></marker></defs><defs><marker id="d-8626368b774402b2-sequencenumber" refX="15" refY="15" markerWidth="60" markerHeight="40" orient="auto"><circle cx="15" cy="15" r="6"/></marker></defs><defs><marker id="d-8626368b774402b2-solidTopArrowHead" refX="7.9" refY="7.25" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto-start-reverse"><path d="M 0 0 L 10 8 L 0 8 z"/></marker></defs><defs><marker id="d-8626368b774402b2-solidBottomArrowHead" refX="7.9" refY="0.75" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto-start-reverse"><path d="M 0 0 L 10 0 L 0 8 z"/></marker></defs><defs><marker id="d-8626368b774402b2-stickTopArrowHead" refX="7.5" refY="7" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto-start-reverse"><path d="M 0 0 L 7 7" stroke="black" stroke-width="1.5" fill="none"/></marker></defs><defs><marker id="d-8626368b774402b2-stickBottomArrowHead" refX="7.5" refY="0" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto-start-reverse"><path d="M 0 7 L 7 0" stroke="black" stroke-width="1.5" fill="none"/></marker></defs><g><rect x="301" y="113" fill="#EDF2AE" stroke="#666" width="10" height="1078" class="activation0"/></g><g><rect x="538" y="211" fill="#EDF2AE" stroke="#666" width="10" height="46" class="activation0"/></g><g><rect x="538" y="451" fill="#EDF2AE" stroke="#666" width="10" height="126.5" class="activation0"/></g><g><rect x="538" y="723.5" fill="#EDF2AE" stroke="#666" width="10" height="274.5" class="activation0"/></g><g data-et="control-structure" data-id="i24"><line x1="291" y1="731.5" x2="1431" y2="731.5" class="loopLine"/><line x1="1431" y1="731.5" x2="1431" y2="998" class="loopLine"/><line x1="291" y1="998" x2="1431" y2="998" class="loopLine"/><line x1="291" y1="731.5" x2="291" y2="998" class="loopLine"/><line x1="291" y1="910" x2="1431" y2="910" class="loopLine" style="stroke-dasharray: 3, 3;"/><polygon points="291,731.5 341,731.5 341,744.5 332.6,751.5 291,751.5" class="labelBox"/><text x="316" y="744" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="labelText" style="font-size: 16px; font-weight: 400;">alt</text><text x="886" y="749" text-anchor="middle" class="loopText" style="font-size: 16px; font-weight: 400;"><tspan x="886">[left columns equal right rows]</tspan></text><text x="861" y="928" text-anchor="middle" class="sectionTitle" style="font-size: 16px; font-weight: 400;">[otherwise]</text></g><g data-et="note" data-id="i26"><rect x="1372" y="1008" fill="#EDF2AE" stroke="#666" width="150" height="39" class="note"/><text x="1447" y="1013" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="noteText" dy="1em" style="font-size: 16px; font-weight: 400;"><tspan x="1447">{INV-3}</tspan></text></g><g class="actor-man actor-top" name="Dev" data-et="participant" data-type="actor" data-id="Dev" style="stroke: rgb(147, 112, 219);"><line id="actor-man-torso0" x1="75" y1="25" x2="75" y2="45"/><line id="actor-man-arms0" x1="57" y1="33" x2="93" y2="33"/><line x1="57" y1="60" x2="75" y2="45"/><line x1="75" y1="45" x2="91" y2="60"/><circle cx="75" cy="10" r="15" width="150" height="65"/><text x="75" y="67.5" dominant-baseline="central" alignment-baseline="central" class="actor actor-man" style="text-anchor: middle; font-size: 16px; font-weight: 400;"><tspan x="75" dy="0">Developer</tspan></text></g><g class="actor-man actor-top" name="Term" data-et="participant" data-type="actor" data-id="Term" style="stroke: rgb(147, 112, 219);"><line id="actor-man-torso3" x1="770" y1="25" x2="770" y2="45"/><line id="actor-man-arms3" x1="752" y1="33" x2="788" y2="33"/><line x1="752" y1="60" x2="770" y2="45"/><line x1="770" y1="45" x2="786" y2="60"/><circle cx="770" cy="10" r="15" width="150" height="65"/><text x="770" y="67.5" dominant-baseline="central" alignment-baseline="central" class="actor actor-man" style="text-anchor: middle; font-size: 16px; font-weight: 400;"><tspan x="770" dy="0">Terminal</tspan></text></g><text x="187" y="80" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">start</text><line x1="76" y1="113" x2="298" y2="113" class="messageLine0" data-et="message" data-id="i0" data-from="Dev" data-to="Demo" stroke-width="2" stroke="none" marker-end="url(#d-8626368b774402b2-arrowhead)" style="fill: none;"/><text x="539" y="128" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">greeting</text><line x1="311" y1="161" x2="766" y2="161" class="messageLine0" data-et="message" data-id="i2" data-from="Demo" data-to="Term" stroke-width="2" stroke="none" marker-end="url(#d-8626368b774402b2-filled-head)" style="fill: none;"/><text x="423" y="176" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">New(4, 3)</text><line x1="311" y1="209" x2="535" y2="209" class="messageLine0" data-et="message" data-id="i3" data-from="Demo" data-to="M" stroke-width="2" stroke="none" marker-end="url(#d-8626368b774402b2-arrowhead)" style="fill: none;"/><text x="426" y="224" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">4 x 3 zero matrix</text><line x1="538" y1="257" x2="314" y2="257" class="messageLine1" data-et="message" data-id="i5" data-from="M" data-to="Demo" stroke-width="2" stroke="none" marker-end="url(#d-8626368b774402b2-arrowhead)" style="stroke-dasharray: 3, 3; fill: none;"/><text x="425" y="272" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">shift(10)</text><line x1="311" y1="305" x2="539" y2="305" class="messageLine0" data-et="message" data-id="i7" data-from="Demo" data-to="M" stroke-width="2" stroke="none" marker-end="url(#d-8626368b774402b2-arrowhead)" style="fill: none;"/><text x="425" y="320" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">print()</text><line x1="311" y1="353" x2="539" y2="353" class="messageLine0" data-et="message" data-id="i8" data-from="Demo" data-to="M" stroke-width="2" stroke="none" marker-end="url(#d-8626368b774402b2-arrowhead)" style="fill: none;"/><text x="655" y="368" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">4 x 3 matrix of tens</text><line x1="544" y1="401" x2="766" y2="401" class="messageLine0" data-et="message" data-id="i9" data-from="M" data-to="Term" stroke-width="2" stroke="none" marker-end="url(#d-8626368b774402b2-filled-head)" style="fill: none;"/><text x="423" y="416" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">transpose()</text><line x1="311" y1="449" x2="535" y2="449" class="messageLine0" data-et="message" data-id="i10" data-from="Demo" data-to="M" stroke-width="2" stroke="none" marker-end="url(#d-8626368b774402b2-arrowhead)" style="fill: none;"/><text x="769" y="464" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">«create» 3 x 4</text><line x1="548" y1="497" x2="990" y2="497" class="messageLine1" data-et="message" data-id="i12" data-from="M" data-to="T" stroke-width="2" stroke="none" marker-end="url(#d-8626368b774402b2-arrowhead)" style="stroke-dasharray: 3, 3; fill: none;"/><text x="426" y="545" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">transpose</text><line x1="538" y1="577.5" x2="314" y2="577.5" class="messageLine1" data-et="message" data-id="i13" data-from="M" data-to="Demo" stroke-width="2" stroke="none" marker-end="url(#d-8626368b774402b2-arrowhead)" style="stroke-dasharray: 3, 3; fill: none;"/><text x="690" y="593" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">print()</text><line x1="311" y1="625.5" x2="1068" y2="625.5" class="messageLine0" data-et="message" data-id="i15" data-from="Demo" data-to="T" stroke-width="2" stroke="none" marker-end="url(#d-8626368b774402b2-arrowhead)" style="fill: none;"/><text x="923" y="641" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">3 x 4 matrix of tens</text><line x1="1071" y1="673.5" x2="774" y2="673.5" class="messageLine0" data-et="message" data-id="i16" data-from="T" data-to="Term" stroke-width="2" stroke="none" marker-end="url(#d-8626368b774402b2-filled-head)" style="fill: none;"/><text x="423" y="689" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">multiply(transpose)</text><line x1="311" y1="721.5" x2="535" y2="721.5" class="messageLine0" data-et="message" data-id="i17" data-from="Demo" data-to="M" stroke-width="2" stroke="none" marker-end="url(#d-8626368b774402b2-arrowhead)" style="fill: none;"/><text x="907" y="782" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">«create» 4 x 4</text><line x1="548" y1="814.5" x2="1265" y2="814.5" class="messageLine1" data-et="message" data-id="i20" data-from="M" data-to="P" stroke-width="2" stroke="none" marker-end="url(#d-8626368b774402b2-arrowhead)" style="stroke-dasharray: 3, 3; fill: none;"/><text x="426" y="862" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">product</text><line x1="538" y1="895" x2="314" y2="895" class="messageLine1" data-et="message" data-id="i21" data-from="M" data-to="Demo" stroke-width="2" stroke="none" marker-end="url(#d-8626368b774402b2-arrowhead)" style="stroke-dasharray: 3, 3; fill: none;"/><text x="426" y="955" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">refused(explanation)</text><line x1="538" y1="988" x2="314" y2="988" class="messageLine1" data-et="message" data-id="i23" data-from="M" data-to="Demo" stroke-width="2" stroke="none" marker-end="url(#d-8626368b774402b2-arrowhead)" style="stroke-dasharray: 3, 3; fill: none;"/><text x="827" y="1062" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">print()</text><line x1="311" y1="1095" x2="1343" y2="1095" class="messageLine0" data-et="message" data-id="i27" data-from="Demo" data-to="P" stroke-width="2" stroke="none" marker-end="url(#d-8626368b774402b2-arrowhead)" style="fill: none;"/><text x="1060" y="1110" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">4 x 4 matrix of 300s</text><line x1="1346" y1="1143" x2="774" y2="1143" class="messageLine0" data-et="message" data-id="i28" data-from="P" data-to="Term" stroke-width="2" stroke="none" marker-end="url(#d-8626368b774402b2-filled-head)" style="fill: none;"/><text x="190" y="1158" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">finished</text><line x1="301" y1="1191" x2="79" y2="1191" class="messageLine1" data-et="message" data-id="i29" data-from="Demo" data-to="Dev" stroke-width="2" stroke="none" marker-end="url(#d-8626368b774402b2-arrowhead)" style="stroke-dasharray: 3, 3; fill: none;"/><g class="actor-man actor-bottom" name="Dev" style="stroke: rgb(147, 112, 219);"><line id="actor-man-torso5" x1="75" y1="1236" x2="75" y2="1256"/><line id="actor-man-arms5" x1="57" y1="1244" x2="93" y2="1244"/><line x1="57" y1="1271" x2="75" y2="1256"/><line x1="75" y1="1256" x2="91" y2="1271"/><circle cx="75" cy="1221" r="15" width="150" height="65"/><text x="75" y="1278.5" dominant-baseline="central" alignment-baseline="central" class="actor actor-man" style="text-anchor: middle; font-size: 16px; font-weight: 400;"><tspan x="75" dy="0">Developer</tspan></text></g><g class="actor-man actor-bottom" name="Term" style="stroke: rgb(147, 112, 219);"><line id="actor-man-torso5" x1="770" y1="1236" x2="770" y2="1256"/><line id="actor-man-arms5" x1="752" y1="1244" x2="788" y2="1244"/><line x1="752" y1="1271" x2="770" y2="1256"/><line x1="770" y1="1256" x2="786" y2="1271"/><circle cx="770" cy="1221" r="15" width="150" height="65"/><text x="770" y="1278.5" dominant-baseline="central" alignment-baseline="central" class="actor actor-man" style="text-anchor: middle; font-size: 16px; font-weight: 400;"><tspan x="770" dy="0">Terminal</tspan></text></g></svg>
+</figure>
+<h3 id="sd-2-fit-polynomial-trend-uc-1">SD-2: Fit Polynomial Trend (UC-1)</h3>
+<figure class="diagram" id="d-b1bf17a35f39ccc2">
+<svg id="d-b1bf17a35f39ccc2" width="100%" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" style="max-width: 1182.5px; background-color: white;" viewBox="-50 -10 1182.5 991" role="graphics-document document" aria-roledescription="sequence"><g><rect x="932.5" y="905" fill="#eaeaea" stroke="#666" width="150" height="65" name="LA" rx="3" ry="3" class="actor actor-bottom"/><text x="1007.5" y="937.5" dominant-baseline="central" alignment-baseline="central" class="actor actor-box" style="text-anchor: middle; font-size: 16px; font-weight: 400;"><tspan x="1007.5" dy="0">:LinearAlgebra</tspan></text></g><g><rect x="713.5" y="905" fill="#eaeaea" stroke="#666" width="169" height="65" name="Mx" rx="3" ry="3" class="actor actor-bottom"/><text x="798" y="937.5" dominant-baseline="central" alignment-baseline="central" class="actor actor-box" style="text-anchor: middle; font-size: 16px; font-weight: 400;"><tspan x="798" dy="0">:MatrixComponent</tspan></text></g><g><rect x="315" y="905" fill="#eaeaea" stroke="#666" width="150" height="65" name="Fit" rx="3" ry="3" class="actor actor-bottom"/><text x="390" y="937.5" dominant-baseline="central" alignment-baseline="central" class="actor actor-box" style="text-anchor: middle; font-size: 16px; font-weight: 400;"><tspan x="390" dy="0">:TrendFitter</tspan></text></g><g/><g><line id="actor3" x1="1007.5" y1="65" x2="1007.5" y2="905" class="actor-line 200" stroke-width="0.5px" stroke="#999" name="LA" data-et="life-line" data-id="LA"/><g id="root-3" data-et="participant" data-type="participant" data-id="LA"><rect x="932.5" y="0" fill="#eaeaea" stroke="#666" width="150" height="65" name="LA" rx="3" ry="3" class="actor actor-top"/><text x="1007.5" y="32.5" dominant-baseline="central" alignment-baseline="central" class="actor actor-box" style="text-anchor: middle; font-size: 16px; font-weight: 400;"><tspan x="1007.5" dy="0">:LinearAlgebra</tspan></text></g></g><g><line id="actor2" x1="798" y1="65" x2="798" y2="905" class="actor-line 200" stroke-width="0.5px" stroke="#999" name="Mx" data-et="life-line" data-id="Mx"/><g id="root-2" data-et="participant" data-type="participant" data-id="Mx"><rect x="713.5" y="0" fill="#eaeaea" stroke="#666" width="169" height="65" name="Mx" rx="3" ry="3" class="actor actor-top"/><text x="798" y="32.5" dominant-baseline="central" alignment-baseline="central" class="actor actor-box" style="text-anchor: middle; font-size: 16px; font-weight: 400;"><tspan x="798" dy="0">:MatrixComponent</tspan></text></g></g><g><line id="actor1" x1="390" y1="65" x2="390" y2="905" class="actor-line 200" stroke-width="0.5px" stroke="#999" name="Fit" data-et="life-line" data-id="Fit"/><g id="root-1" data-et="participant" data-type="participant" data-id="Fit"><rect x="315" y="0" fill="#eaeaea" stroke="#666" width="150" height="65" name="Fit" rx="3" ry="3" class="actor actor-top"/><text x="390" y="32.5" dominant-baseline="central" alignment-baseline="central" class="actor actor-box" style="text-anchor: middle; font-size: 16px; font-weight: 400;"><tspan x="390" dy="0">:TrendFitter</tspan></text></g></g><g><line id="actor0" x1="75" y1="80" x2="75" y2="905" class="actor-line 200" stroke-width="0.5px" stroke="#999" name="An" data-et="life-line" data-id="An"/></g><style>#d-b1bf17a35f39ccc2{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;fill:#333;}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}@keyframes dash{to{stroke-dashoffset:0;}}#d-b1bf17a35f39ccc2 .edge-animation-slow{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 50s linear infinite;stroke-linecap:round;}#d-b1bf17a35f39ccc2 .edge-animation-fast{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 20s linear infinite;stroke-linecap:round;}#d-b1bf17a35f39ccc2 .error-icon{fill:#552222;}#d-b1bf17a35f39ccc2 .error-text{fill:#552222;stroke:#552222;}#d-b1bf17a35f39ccc2 .edge-thickness-normal{stroke-width:1px;}#d-b1bf17a35f39ccc2 .edge-thickness-thick{stroke-width:3.5px;}#d-b1bf17a35f39ccc2 .edge-pattern-solid{stroke-dasharray:0;}#d-b1bf17a35f39ccc2 .edge-thickness-invisible{stroke-width:0;fill:none;}#d-b1bf17a35f39ccc2 .edge-pattern-dashed{stroke-dasharray:3;}#d-b1bf17a35f39ccc2 .edge-pattern-dotted{stroke-dasharray:2;}#d-b1bf17a35f39ccc2 .marker{fill:#333333;stroke:#333333;}#d-b1bf17a35f39ccc2 .marker.cross{stroke:#333333;}#d-b1bf17a35f39ccc2 svg{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;}#d-b1bf17a35f39ccc2 p{margin:0;}#d-b1bf17a35f39ccc2 .actor{stroke:#9370DB;fill:#ECECFF;stroke-width:1;}#d-b1bf17a35f39ccc2 rect.actor.outer-path[data-look="neo"]{filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d-b1bf17a35f39ccc2 rect.note[data-look="neo"]{stroke:#aaaa33;fill:#fff5ad;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d-b1bf17a35f39ccc2 text.actor&gt;tspan{fill:black;stroke:none;}#d-b1bf17a35f39ccc2 .actor-line{stroke:#9370DB;}#d-b1bf17a35f39ccc2 .innerArc{stroke-width:1.5;stroke-dasharray:none;}#d-b1bf17a35f39ccc2 .messageLine0{stroke-width:1.5;stroke-dasharray:none;stroke:#333;}#d-b1bf17a35f39ccc2 .messageLine1{stroke-width:1.5;stroke-dasharray:2,2;stroke:#333;}#d-b1bf17a35f39ccc2 [id$="-arrowhead"] path{fill:#333;stroke:#333;}#d-b1bf17a35f39ccc2 .sequenceNumber{fill:white;}#d-b1bf17a35f39ccc2 [id$="-sequencenumber"]{fill:#333;}#d-b1bf17a35f39ccc2 [id$="-crosshead"] path{fill:#333;stroke:#333;}#d-b1bf17a35f39ccc2 .messageText{fill:#333;stroke:none;}#d-b1bf17a35f39ccc2 .labelBox{stroke:#9370DB;fill:#ECECFF;filter:none;}#d-b1bf17a35f39ccc2 .labelText,#d-b1bf17a35f39ccc2 .labelText&gt;tspan{fill:black;stroke:none;}#d-b1bf17a35f39ccc2 .loopText,#d-b1bf17a35f39ccc2 .loopText&gt;tspan{fill:black;stroke:none;}#d-b1bf17a35f39ccc2 .sectionTitle,#d-b1bf17a35f39ccc2 .sectionTitle&gt;tspan{fill:black;stroke:none;}#d-b1bf17a35f39ccc2 .loopLine{stroke-width:2px;stroke-dasharray:2,2;stroke:#9370DB;fill:#9370DB;}#d-b1bf17a35f39ccc2 .note{stroke:#aaaa33;fill:#fff5ad;}#d-b1bf17a35f39ccc2 .noteText,#d-b1bf17a35f39ccc2 .noteText&gt;tspan{fill:black;stroke:none;font-weight:normal;}#d-b1bf17a35f39ccc2 .activation0{fill:#f4f4f4;stroke:#666;}#d-b1bf17a35f39ccc2 .activation1{fill:#f4f4f4;stroke:#666;}#d-b1bf17a35f39ccc2 .activation2{fill:#f4f4f4;stroke:#666;}#d-b1bf17a35f39ccc2 .actorPopupMenu{position:absolute;}#d-b1bf17a35f39ccc2 .actorPopupMenuPanel{position:absolute;fill:#ECECFF;box-shadow:0px 8px 16px 0px rgba(0,0,0,0.2);filter:drop-shadow(3px 5px 2px rgb(0 0 0 / 0.4));}#d-b1bf17a35f39ccc2 .actor-man circle,#d-b1bf17a35f39ccc2 line{fill:#ECECFF;stroke-width:2px;}#d-b1bf17a35f39ccc2 g rect.rect{filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));stroke:#9370DB;}#d-b1bf17a35f39ccc2 .node .neo-node{stroke:#9370DB;}#d-b1bf17a35f39ccc2 [data-look="neo"].node rect,#d-b1bf17a35f39ccc2 [data-look="neo"].cluster rect,#d-b1bf17a35f39ccc2 [data-look="neo"].node polygon{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d-b1bf17a35f39ccc2 [data-look="neo"].swimlane.cluster rect{filter:none;}#d-b1bf17a35f39ccc2 [data-look="neo"].node path{stroke:#9370DB;stroke-width:1px;}#d-b1bf17a35f39ccc2 [data-look="neo"].node .outer-path{filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d-b1bf17a35f39ccc2 [data-look="neo"].node .neo-line path{stroke:#9370DB;filter:none;}#d-b1bf17a35f39ccc2 [data-look="neo"].node circle{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d-b1bf17a35f39ccc2 [data-look="neo"].node circle .state-start{fill:#000000;}#d-b1bf17a35f39ccc2 [data-look="neo"].icon-shape .icon{fill:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d-b1bf17a35f39ccc2 [data-look="neo"].icon-shape .icon-neo path{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d-b1bf17a35f39ccc2 :root{--mermaid-font-family:"trebuchet ms",verdana,arial,sans-serif;}</style><g/><defs><symbol id="d-b1bf17a35f39ccc2-computer" width="24" height="24"><path transform="scale(.5)" d="M2 2v13h20v-13h-20zm18 11h-16v-9h16v9zm-10.228 6l.466-1h3.524l.467 1h-4.457zm14.228 3h-24l2-6h2.104l-1.33 4h18.45l-1.297-4h2.073l2 6zm-5-10h-14v-7h14v7z"/></symbol></defs><defs><symbol id="d-b1bf17a35f39ccc2-database" fill-rule="evenodd" clip-rule="evenodd"><path transform="scale(.5)" d="M12.258.001l.256.004.255.005.253.008.251.01.249.012.247.015.246.016.242.019.241.02.239.023.236.024.233.027.231.028.229.031.225.032.223.034.22.036.217.038.214.04.211.041.208.043.205.045.201.046.198.048.194.05.191.051.187.053.183.054.18.056.175.057.172.059.168.06.163.061.16.063.155.064.15.066.074.033.073.033.071.034.07.034.069.035.068.035.067.035.066.035.064.036.064.036.062.036.06.036.06.037.058.037.058.037.055.038.055.038.053.038.052.038.051.039.05.039.048.039.047.039.045.04.044.04.043.04.041.04.04.041.039.041.037.041.036.041.034.041.033.042.032.042.03.042.029.042.027.042.026.043.024.043.023.043.021.043.02.043.018.044.017.043.015.044.013.044.012.044.011.045.009.044.007.045.006.045.004.045.002.045.001.045v17l-.001.045-.002.045-.004.045-.006.045-.007.045-.009.044-.011.045-.012.044-.013.044-.015.044-.017.043-.018.044-.02.043-.021.043-.023.043-.024.043-.026.043-.027.042-.029.042-.03.042-.032.042-.033.042-.034.041-.036.041-.037.041-.039.041-.04.041-.041.04-.043.04-.044.04-.045.04-.047.039-.048.039-.05.039-.051.039-.052.038-.053.038-.055.038-.055.038-.058.037-.058.037-.06.037-.06.036-.062.036-.064.036-.064.036-.066.035-.067.035-.068.035-.069.035-.07.034-.071.034-.073.033-.074.033-.15.066-.155.064-.16.063-.163.061-.168.06-.172.059-.175.057-.18.056-.183.054-.187.053-.191.051-.194.05-.198.048-.201.046-.205.045-.208.043-.211.041-.214.04-.217.038-.22.036-.223.034-.225.032-.229.031-.231.028-.233.027-.236.024-.239.023-.241.02-.242.019-.246.016-.247.015-.249.012-.251.01-.253.008-.255.005-.256.004-.258.001-.258-.001-.256-.004-.255-.005-.253-.008-.251-.01-.249-.012-.247-.015-.245-.016-.243-.019-.241-.02-.238-.023-.236-.024-.234-.027-.231-.028-.228-.031-.226-.032-.223-.034-.22-.036-.217-.038-.214-.04-.211-.041-.208-.043-.204-.045-.201-.046-.198-.048-.195-.05-.19-.051-.187-.053-.184-.054-.179-.056-.176-.057-.172-.059-.167-.06-.164-.061-.159-.063-.155-.064-.151-.066-.074-.033-.072-.033-.072-.034-.07-.034-.069-.035-.068-.035-.067-.035-.066-.035-.064-.036-.063-.036-.062-.036-.061-.036-.06-.037-.058-.037-.057-.037-.056-.038-.055-.038-.053-.038-.052-.038-.051-.039-.049-.039-.049-.039-.046-.039-.046-.04-.044-.04-.043-.04-.041-.04-.04-.041-.039-.041-.037-.041-.036-.041-.034-.041-.033-.042-.032-.042-.03-.042-.029-.042-.027-.042-.026-.043-.024-.043-.023-.043-.021-.043-.02-.043-.018-.044-.017-.043-.015-.044-.013-.044-.012-.044-.011-.045-.009-.044-.007-.045-.006-.045-.004-.045-.002-.045-.001-.045v-17l.001-.045.002-.045.004-.045.006-.045.007-.045.009-.044.011-.045.012-.044.013-.044.015-.044.017-.043.018-.044.02-.043.021-.043.023-.043.024-.043.026-.043.027-.042.029-.042.03-.042.032-.042.033-.042.034-.041.036-.041.037-.041.039-.041.04-.041.041-.04.043-.04.044-.04.046-.04.046-.039.049-.039.049-.039.051-.039.052-.038.053-.038.055-.038.056-.038.057-.037.058-.037.06-.037.061-.036.062-.036.063-.036.064-.036.066-.035.067-.035.068-.035.069-.035.07-.034.072-.034.072-.033.074-.033.151-.066.155-.064.159-.063.164-.061.167-.06.172-.059.176-.057.179-.056.184-.054.187-.053.19-.051.195-.05.198-.048.201-.046.204-.045.208-.043.211-.041.214-.04.217-.038.22-.036.223-.034.226-.032.228-.031.231-.028.234-.027.236-.024.238-.023.241-.02.243-.019.245-.016.247-.015.249-.012.251-.01.253-.008.255-.005.256-.004.258-.001.258.001zm-9.258 20.499v.01l.001.021.003.021.004.022.005.021.006.022.007.022.009.023.01.022.011.023.012.023.013.023.015.023.016.024.017.023.018.024.019.024.021.024.022.025.023.024.024.025.052.049.056.05.061.051.066.051.07.051.075.051.079.052.084.052.088.052.092.052.097.052.102.051.105.052.11.052.114.051.119.051.123.051.127.05.131.05.135.05.139.048.144.049.147.047.152.047.155.047.16.045.163.045.167.043.171.043.176.041.178.041.183.039.187.039.19.037.194.035.197.035.202.033.204.031.209.03.212.029.216.027.219.025.222.024.226.021.23.02.233.018.236.016.24.015.243.012.246.01.249.008.253.005.256.004.259.001.26-.001.257-.004.254-.005.25-.008.247-.011.244-.012.241-.014.237-.016.233-.018.231-.021.226-.021.224-.024.22-.026.216-.027.212-.028.21-.031.205-.031.202-.034.198-.034.194-.036.191-.037.187-.039.183-.04.179-.04.175-.042.172-.043.168-.044.163-.045.16-.046.155-.046.152-.047.148-.048.143-.049.139-.049.136-.05.131-.05.126-.05.123-.051.118-.052.114-.051.11-.052.106-.052.101-.052.096-.052.092-.052.088-.053.083-.051.079-.052.074-.052.07-.051.065-.051.06-.051.056-.05.051-.05.023-.024.023-.025.021-.024.02-.024.019-.024.018-.024.017-.024.015-.023.014-.024.013-.023.012-.023.01-.023.01-.022.008-.022.006-.022.006-.022.004-.022.004-.021.001-.021.001-.021v-4.127l-.077.055-.08.053-.083.054-.085.053-.087.052-.09.052-.093.051-.095.05-.097.05-.1.049-.102.049-.105.048-.106.047-.109.047-.111.046-.114.045-.115.045-.118.044-.12.043-.122.042-.124.042-.126.041-.128.04-.13.04-.132.038-.134.038-.135.037-.138.037-.139.035-.142.035-.143.034-.144.033-.147.032-.148.031-.15.03-.151.03-.153.029-.154.027-.156.027-.158.026-.159.025-.161.024-.162.023-.163.022-.165.021-.166.02-.167.019-.169.018-.169.017-.171.016-.173.015-.173.014-.175.013-.175.012-.177.011-.178.01-.179.008-.179.008-.181.006-.182.005-.182.004-.184.003-.184.002h-.37l-.184-.002-.184-.003-.182-.004-.182-.005-.181-.006-.179-.008-.179-.008-.178-.01-.176-.011-.176-.012-.175-.013-.173-.014-.172-.015-.171-.016-.17-.017-.169-.018-.167-.019-.166-.02-.165-.021-.163-.022-.162-.023-.161-.024-.159-.025-.157-.026-.156-.027-.155-.027-.153-.029-.151-.03-.15-.03-.148-.031-.146-.032-.145-.033-.143-.034-.141-.035-.14-.035-.137-.037-.136-.037-.134-.038-.132-.038-.13-.04-.128-.04-.126-.041-.124-.042-.122-.042-.12-.044-.117-.043-.116-.045-.113-.045-.112-.046-.109-.047-.106-.047-.105-.048-.102-.049-.1-.049-.097-.05-.095-.05-.093-.052-.09-.051-.087-.052-.085-.053-.083-.054-.08-.054-.077-.054v4.127zm0-5.654v.011l.001.021.003.021.004.021.005.022.006.022.007.022.009.022.01.022.011.023.012.023.013.023.015.024.016.023.017.024.018.024.019.024.021.024.022.024.023.025.024.024.052.05.056.05.061.05.066.051.07.051.075.052.079.051.084.052.088.052.092.052.097.052.102.052.105.052.11.051.114.051.119.052.123.05.127.051.131.05.135.049.139.049.144.048.147.048.152.047.155.046.16.045.163.045.167.044.171.042.176.042.178.04.183.04.187.038.19.037.194.036.197.034.202.033.204.032.209.03.212.028.216.027.219.025.222.024.226.022.23.02.233.018.236.016.24.014.243.012.246.01.249.008.253.006.256.003.259.001.26-.001.257-.003.254-.006.25-.008.247-.01.244-.012.241-.015.237-.016.233-.018.231-.02.226-.022.224-.024.22-.025.216-.027.212-.029.21-.03.205-.032.202-.033.198-.035.194-.036.191-.037.187-.039.183-.039.179-.041.175-.042.172-.043.168-.044.163-.045.16-.045.155-.047.152-.047.148-.048.143-.048.139-.05.136-.049.131-.05.126-.051.123-.051.118-.051.114-.052.11-.052.106-.052.101-.052.096-.052.092-.052.088-.052.083-.052.079-.052.074-.051.07-.052.065-.051.06-.05.056-.051.051-.049.023-.025.023-.024.021-.025.02-.024.019-.024.018-.024.017-.024.015-.023.014-.023.013-.024.012-.022.01-.023.01-.023.008-.022.006-.022.006-.022.004-.021.004-.022.001-.021.001-.021v-4.139l-.077.054-.08.054-.083.054-.085.052-.087.053-.09.051-.093.051-.095.051-.097.05-.1.049-.102.049-.105.048-.106.047-.109.047-.111.046-.114.045-.115.044-.118.044-.12.044-.122.042-.124.042-.126.041-.128.04-.13.039-.132.039-.134.038-.135.037-.138.036-.139.036-.142.035-.143.033-.144.033-.147.033-.148.031-.15.03-.151.03-.153.028-.154.028-.156.027-.158.026-.159.025-.161.024-.162.023-.163.022-.165.021-.166.02-.167.019-.169.018-.169.017-.171.016-.173.015-.173.014-.175.013-.175.012-.177.011-.178.009-.179.009-.179.007-.181.007-.182.005-.182.004-.184.003-.184.002h-.37l-.184-.002-.184-.003-.182-.004-.182-.005-.181-.007-.179-.007-.179-.009-.178-.009-.176-.011-.176-.012-.175-.013-.173-.014-.172-.015-.171-.016-.17-.017-.169-.018-.167-.019-.166-.02-.165-.021-.163-.022-.162-.023-.161-.024-.159-.025-.157-.026-.156-.027-.155-.028-.153-.028-.151-.03-.15-.03-.148-.031-.146-.033-.145-.033-.143-.033-.141-.035-.14-.036-.137-.036-.136-.037-.134-.038-.132-.039-.13-.039-.128-.04-.126-.041-.124-.042-.122-.043-.12-.043-.117-.044-.116-.044-.113-.046-.112-.046-.109-.046-.106-.047-.105-.048-.102-.049-.1-.049-.097-.05-.095-.051-.093-.051-.09-.051-.087-.053-.085-.052-.083-.054-.08-.054-.077-.054v4.139zm0-5.666v.011l.001.02.003.022.004.021.005.022.006.021.007.022.009.023.01.022.011.023.012.023.013.023.015.023.016.024.017.024.018.023.019.024.021.025.022.024.023.024.024.025.052.05.056.05.061.05.066.051.07.051.075.052.079.051.084.052.088.052.092.052.097.052.102.052.105.051.11.052.114.051.119.051.123.051.127.05.131.05.135.05.139.049.144.048.147.048.152.047.155.046.16.045.163.045.167.043.171.043.176.042.178.04.183.04.187.038.19.037.194.036.197.034.202.033.204.032.209.03.212.028.216.027.219.025.222.024.226.021.23.02.233.018.236.017.24.014.243.012.246.01.249.008.253.006.256.003.259.001.26-.001.257-.003.254-.006.25-.008.247-.01.244-.013.241-.014.237-.016.233-.018.231-.02.226-.022.224-.024.22-.025.216-.027.212-.029.21-.03.205-.032.202-.033.198-.035.194-.036.191-.037.187-.039.183-.039.179-.041.175-.042.172-.043.168-.044.163-.045.16-.045.155-.047.152-.047.148-.048.143-.049.139-.049.136-.049.131-.051.126-.05.123-.051.118-.052.114-.051.11-.052.106-.052.101-.052.096-.052.092-.052.088-.052.083-.052.079-.052.074-.052.07-.051.065-.051.06-.051.056-.05.051-.049.023-.025.023-.025.021-.024.02-.024.019-.024.018-.024.017-.024.015-.023.014-.024.013-.023.012-.023.01-.022.01-.023.008-.022.006-.022.006-.022.004-.022.004-.021.001-.021.001-.021v-4.153l-.077.054-.08.054-.083.053-.085.053-.087.053-.09.051-.093.051-.095.051-.097.05-.1.049-.102.048-.105.048-.106.048-.109.046-.111.046-.114.046-.115.044-.118.044-.12.043-.122.043-.124.042-.126.041-.128.04-.13.039-.132.039-.134.038-.135.037-.138.036-.139.036-.142.034-.143.034-.144.033-.147.032-.148.032-.15.03-.151.03-.153.028-.154.028-.156.027-.158.026-.159.024-.161.024-.162.023-.163.023-.165.021-.166.02-.167.019-.169.018-.169.017-.171.016-.173.015-.173.014-.175.013-.175.012-.177.01-.178.01-.179.009-.179.007-.181.006-.182.006-.182.004-.184.003-.184.001-.185.001-.185-.001-.184-.001-.184-.003-.182-.004-.182-.006-.181-.006-.179-.007-.179-.009-.178-.01-.176-.01-.176-.012-.175-.013-.173-.014-.172-.015-.171-.016-.17-.017-.169-.018-.167-.019-.166-.02-.165-.021-.163-.023-.162-.023-.161-.024-.159-.024-.157-.026-.156-.027-.155-.028-.153-.028-.151-.03-.15-.03-.148-.032-.146-.032-.145-.033-.143-.034-.141-.034-.14-.036-.137-.036-.136-.037-.134-.038-.132-.039-.13-.039-.128-.041-.126-.041-.124-.041-.122-.043-.12-.043-.117-.044-.116-.044-.113-.046-.112-.046-.109-.046-.106-.048-.105-.048-.102-.048-.1-.05-.097-.049-.095-.051-.093-.051-.09-.052-.087-.052-.085-.053-.083-.053-.08-.054-.077-.054v4.153zm8.74-8.179l-.257.004-.254.005-.25.008-.247.011-.244.012-.241.014-.237.016-.233.018-.231.021-.226.022-.224.023-.22.026-.216.027-.212.028-.21.031-.205.032-.202.033-.198.034-.194.036-.191.038-.187.038-.183.04-.179.041-.175.042-.172.043-.168.043-.163.045-.16.046-.155.046-.152.048-.148.048-.143.048-.139.049-.136.05-.131.05-.126.051-.123.051-.118.051-.114.052-.11.052-.106.052-.101.052-.096.052-.092.052-.088.052-.083.052-.079.052-.074.051-.07.052-.065.051-.06.05-.056.05-.051.05-.023.025-.023.024-.021.024-.02.025-.019.024-.018.024-.017.023-.015.024-.014.023-.013.023-.012.023-.01.023-.01.022-.008.022-.006.023-.006.021-.004.022-.004.021-.001.021-.001.021.001.021.001.021.004.021.004.022.006.021.006.023.008.022.01.022.01.023.012.023.013.023.014.023.015.024.017.023.018.024.019.024.02.025.021.024.023.024.023.025.051.05.056.05.06.05.065.051.07.052.074.051.079.052.083.052.088.052.092.052.096.052.101.052.106.052.11.052.114.052.118.051.123.051.126.051.131.05.136.05.139.049.143.048.148.048.152.048.155.046.16.046.163.045.168.043.172.043.175.042.179.041.183.04.187.038.191.038.194.036.198.034.202.033.205.032.21.031.212.028.216.027.22.026.224.023.226.022.231.021.233.018.237.016.241.014.244.012.247.011.25.008.254.005.257.004.26.001.26-.001.257-.004.254-.005.25-.008.247-.011.244-.012.241-.014.237-.016.233-.018.231-.021.226-.022.224-.023.22-.026.216-.027.212-.028.21-.031.205-.032.202-.033.198-.034.194-.036.191-.038.187-.038.183-.04.179-.041.175-.042.172-.043.168-.043.163-.045.16-.046.155-.046.152-.048.148-.048.143-.048.139-.049.136-.05.131-.05.126-.051.123-.051.118-.051.114-.052.11-.052.106-.052.101-.052.096-.052.092-.052.088-.052.083-.052.079-.052.074-.051.07-.052.065-.051.06-.05.056-.05.051-.05.023-.025.023-.024.021-.024.02-.025.019-.024.018-.024.017-.023.015-.024.014-.023.013-.023.012-.023.01-.023.01-.022.008-.022.006-.023.006-.021.004-.022.004-.021.001-.021.001-.021-.001-.021-.001-.021-.004-.021-.004-.022-.006-.021-.006-.023-.008-.022-.01-.022-.01-.023-.012-.023-.013-.023-.014-.023-.015-.024-.017-.023-.018-.024-.019-.024-.02-.025-.021-.024-.023-.024-.023-.025-.051-.05-.056-.05-.06-.05-.065-.051-.07-.052-.074-.051-.079-.052-.083-.052-.088-.052-.092-.052-.096-.052-.101-.052-.106-.052-.11-.052-.114-.052-.118-.051-.123-.051-.126-.051-.131-.05-.136-.05-.139-.049-.143-.048-.148-.048-.152-.048-.155-.046-.16-.046-.163-.045-.168-.043-.172-.043-.175-.042-.179-.041-.183-.04-.187-.038-.191-.038-.194-.036-.198-.034-.202-.033-.205-.032-.21-.031-.212-.028-.216-.027-.22-.026-.224-.023-.226-.022-.231-.021-.233-.018-.237-.016-.241-.014-.244-.012-.247-.011-.25-.008-.254-.005-.257-.004-.26-.001-.26.001z"/></symbol></defs><defs><symbol id="d-b1bf17a35f39ccc2-clock" width="24" height="24"><path transform="scale(.5)" d="M12 2c5.514 0 10 4.486 10 10s-4.486 10-10 10-10-4.486-10-10 4.486-10 10-10zm0-2c-6.627 0-12 5.373-12 12s5.373 12 12 12 12-5.373 12-12-5.373-12-12-12zm5.848 12.459c.202.038.202.333.001.372-1.907.361-6.045 1.111-6.547 1.111-.719 0-1.301-.582-1.301-1.301 0-.512.77-5.447 1.125-7.445.034-.192.312-.181.343.014l.985 6.238 5.394 1.011z"/></symbol></defs><defs><marker id="d-b1bf17a35f39ccc2-arrowhead" refX="7.9" refY="5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto-start-reverse"><path d="M -1 0 L 10 5 L 0 10 z"/></marker></defs><defs><marker id="d-b1bf17a35f39ccc2-crosshead" markerWidth="15" markerHeight="8" orient="auto" refX="4" refY="4.5"><path fill="none" stroke="#000000" stroke-width="1pt" d="M 1,2 L 6,7 M 6,2 L 1,7" style="stroke-dasharray: 0, 0;"/></marker></defs><defs><marker id="d-b1bf17a35f39ccc2-filled-head" refX="15.5" refY="7" markerWidth="20" markerHeight="28" orient="auto"><path d="M 18,7 L9,13 L14,7 L9,1 Z"/></marker></defs><defs><marker id="d-b1bf17a35f39ccc2-sequencenumber" refX="15" refY="15" markerWidth="60" markerHeight="40" orient="auto"><circle cx="15" cy="15" r="6"/></marker></defs><defs><marker id="d-b1bf17a35f39ccc2-solidTopArrowHead" refX="7.9" refY="7.25" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto-start-reverse"><path d="M 0 0 L 10 8 L 0 8 z"/></marker></defs><defs><marker id="d-b1bf17a35f39ccc2-solidBottomArrowHead" refX="7.9" refY="0.75" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto-start-reverse"><path d="M 0 0 L 10 0 L 0 8 z"/></marker></defs><defs><marker id="d-b1bf17a35f39ccc2-stickTopArrowHead" refX="7.5" refY="7" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto-start-reverse"><path d="M 0 0 L 7 7" stroke="black" stroke-width="1.5" fill="none"/></marker></defs><defs><marker id="d-b1bf17a35f39ccc2-stickBottomArrowHead" refX="7.5" refY="0" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto-start-reverse"><path d="M 0 7 L 7 0" stroke="black" stroke-width="1.5" fill="none"/></marker></defs><g><rect x="385" y="115" fill="#EDF2AE" stroke="#666" width="10" height="770" class="activation0"/></g><g><rect x="793" y="304" fill="#EDF2AE" stroke="#666" width="10" height="46" class="activation0"/></g><g><rect x="793" y="400" fill="#EDF2AE" stroke="#666" width="10" height="46" class="activation0"/></g><g><rect x="1002.5" y="496" fill="#EDF2AE" stroke="#666" width="10" height="46" class="activation0"/></g><g><rect x="793" y="592" fill="#EDF2AE" stroke="#666" width="10" height="46" class="activation0"/></g><g><rect x="793" y="688" fill="#EDF2AE" stroke="#666" width="10" height="46" class="activation0"/></g><g data-et="control-structure" data-id="i27"><line x1="64" y1="123" x2="1022.5" y2="123" class="loopLine"/><line x1="1022.5" y1="123" x2="1022.5" y2="885" class="loopLine"/><line x1="64" y1="885" x2="1022.5" y2="885" class="loopLine"/><line x1="64" y1="123" x2="64" y2="885" class="loopLine"/><line x1="64" y1="797" x2="1022.5" y2="797" class="loopLine" style="stroke-dasharray: 3, 3;"/><polygon points="64,123 114,123 114,136 105.6,143 64,143" class="labelBox"/><text x="89" y="136" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="labelText" style="font-size: 16px; font-weight: 400;">alt</text><text x="568.25" y="141" text-anchor="middle" class="loopText" style="font-size: 16px; font-weight: 400;"><tspan x="568.25">[at least one coefficient and no</tspan></text><text x="568.25" y="160" text-anchor="middle" class="loopText" style="font-size: 16px; font-weight: 400;"><tspan x="568.25">more than the observations]</tspan></text><text x="543.25" y="815" text-anchor="middle" class="sectionTitle" style="font-size: 16px; font-weight: 400;">[otherwise]</text></g><g class="actor-man actor-top" name="An" data-et="participant" data-type="actor" data-id="An" style="stroke: rgb(147, 112, 219);"><line id="actor-man-torso0" x1="75" y1="25" x2="75" y2="45"/><line id="actor-man-arms0" x1="57" y1="33" x2="93" y2="33"/><line x1="57" y1="60" x2="75" y2="45"/><line x1="75" y1="45" x2="91" y2="60"/><circle cx="75" cy="10" r="15" width="150" height="65"/><text x="75" y="67.5" dominant-baseline="central" alignment-baseline="central" class="actor actor-man" style="text-anchor: middle; font-size: 16px; font-weight: 400;"><tspan x="75" dy="0">Analyst</tspan></text></g><text x="229" y="80" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">fit(observations, degree)</text><line x1="76" y1="113" x2="382" y2="113" class="messageLine0" data-et="message" data-id="i0" data-from="An" data-to="Fit" stroke-width="2" stroke="none" marker-end="url(#d-b1bf17a35f39ccc2-arrowhead)" style="fill: none;"/><text x="395" y="191" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">build design matrix for times 1..n</text><path d="M 395,224 C 455,214 455,254 395,244" class="messageLine0" data-et="message" data-id="i3" data-from="Fit" data-to="Fit" stroke-width="2" stroke="none" marker-end="url(#d-b1bf17a35f39ccc2-arrowhead)" style="fill: none;"/><text x="593" y="269" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">transpose(design)</text><line x1="395" y1="302" x2="790" y2="302" class="messageLine0" data-et="message" data-id="i4" data-from="Fit" data-to="Mx" stroke-width="2" stroke="none" marker-end="url(#d-b1bf17a35f39ccc2-arrowhead)" style="fill: none;"/><text x="596" y="317" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">transposed design</text><line x1="793" y1="350" x2="398" y2="350" class="messageLine1" data-et="message" data-id="i6" data-from="Mx" data-to="Fit" stroke-width="2" stroke="none" marker-end="url(#d-b1bf17a35f39ccc2-arrowhead)" style="stroke-dasharray: 3, 3; fill: none;"/><text x="593" y="365" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">multiply(transposed design, design)</text><line x1="395" y1="398" x2="790" y2="398" class="messageLine0" data-et="message" data-id="i8" data-from="Fit" data-to="Mx" stroke-width="2" stroke="none" marker-end="url(#d-b1bf17a35f39ccc2-arrowhead)" style="fill: none;"/><text x="596" y="413" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">normal matrix (square)</text><line x1="793" y1="446" x2="398" y2="446" class="messageLine1" data-et="message" data-id="i10" data-from="Mx" data-to="Fit" stroke-width="2" stroke="none" marker-end="url(#d-b1bf17a35f39ccc2-arrowhead)" style="stroke-dasharray: 3, 3; fill: none;"/><text x="697" y="461" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">invert(normal)</text><line x1="395" y1="494" x2="999.5" y2="494" class="messageLine0" data-et="message" data-id="i12" data-from="Fit" data-to="LA" stroke-width="2" stroke="none" marker-end="url(#d-b1bf17a35f39ccc2-arrowhead)" style="fill: none;"/><text x="700" y="509" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">inverse</text><line x1="1002.5" y1="542" x2="398" y2="542" class="messageLine1" data-et="message" data-id="i14" data-from="LA" data-to="Fit" stroke-width="2" stroke="none" marker-end="url(#d-b1bf17a35f39ccc2-arrowhead)" style="stroke-dasharray: 3, 3; fill: none;"/><text x="593" y="557" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">multiply(transposed design, observations)</text><line x1="395" y1="590" x2="790" y2="590" class="messageLine0" data-et="message" data-id="i16" data-from="Fit" data-to="Mx" stroke-width="2" stroke="none" marker-end="url(#d-b1bf17a35f39ccc2-arrowhead)" style="fill: none;"/><text x="596" y="605" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">weighted observations</text><line x1="793" y1="638" x2="398" y2="638" class="messageLine1" data-et="message" data-id="i18" data-from="Mx" data-to="Fit" stroke-width="2" stroke="none" marker-end="url(#d-b1bf17a35f39ccc2-arrowhead)" style="stroke-dasharray: 3, 3; fill: none;"/><text x="593" y="653" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">multiply(inverse, weighted observations)</text><line x1="395" y1="686" x2="790" y2="686" class="messageLine0" data-et="message" data-id="i20" data-from="Fit" data-to="Mx" stroke-width="2" stroke="none" marker-end="url(#d-b1bf17a35f39ccc2-arrowhead)" style="fill: none;"/><text x="596" y="701" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">coefficients</text><line x1="793" y1="734" x2="398" y2="734" class="messageLine1" data-et="message" data-id="i22" data-from="Mx" data-to="Fit" stroke-width="2" stroke="none" marker-end="url(#d-b1bf17a35f39ccc2-arrowhead)" style="stroke-dasharray: 3, 3; fill: none;"/><text x="232" y="749" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">coefficients, lowest power first</text><line x1="385" y1="782" x2="79" y2="782" class="messageLine1" data-et="message" data-id="i24" data-from="Fit" data-to="An" stroke-width="2" stroke="none" marker-end="url(#d-b1bf17a35f39ccc2-arrowhead)" style="stroke-dasharray: 3, 3; fill: none;"/><text x="232" y="842" text-anchor="middle" dominant-baseline="middle" alignment-baseline="middle" class="messageText" dy="1em" style="font-size: 16px; font-weight: 400;">refused(explanation)</text><line x1="385" y1="875" x2="79" y2="875" class="messageLine1" data-et="message" data-id="i26" data-from="Fit" data-to="An" stroke-width="2" stroke="none" marker-end="url(#d-b1bf17a35f39ccc2-arrowhead)" style="stroke-dasharray: 3, 3; fill: none;"/><g class="actor-man actor-bottom" name="An" style="stroke: rgb(147, 112, 219);"><line id="actor-man-torso3" x1="75" y1="930" x2="75" y2="950"/><line id="actor-man-arms3" x1="57" y1="938" x2="93" y2="938"/><line x1="57" y1="965" x2="75" y2="950"/><line x1="75" y1="950" x2="91" y2="965"/><circle cx="75" cy="915" r="15" width="150" height="65"/><text x="75" y="972.5" dominant-baseline="central" alignment-baseline="central" class="actor actor-man" style="text-anchor: middle; font-size: 16px; font-weight: 400;"><tspan x="75" dy="0">Analyst</tspan></text></g></svg>
+</figure>
+<p>The inverse is drawn where the fit needs it; the linear algebra component
+that should offer it is an empty placeholder today (D-4). When the normal
+matrix cannot be inverted, the program stops today (D-3).</p>
+<h3 id="lifecycles">Lifecycles</h3>
+<p>No entity has a status: a matrix or a fit exists from the moment it is made,
+and its shape and derivation never change afterwards.</p>
+<hr>
+<h2 id="6-guarantees">6. Guarantees</h2>
+<p><strong>Always possible.</strong> Every use case path can happen: the demonstration's
+4 x 3 matrix, its transpose and their 4 x 4 product; a straight-line trend
+fitted to three observations; a fit with one coefficient; a fit with as many
+coefficients as observations; an empty matrix; two matrices whose shapes
+disagree existing side by side.</p>
+<p><strong>Always true.</strong> Every invariant above holds after every action. No matrix
+with a negative size exists. A transpose always has the swapped shape. Only
+matrices whose shapes agree are ever multiplied. A matrix times its own
+transpose is square, so the fit's normal matrix is always square. No matrix
+is derived from itself, directly or through others. A matrix, once made,
+keeps its shape and its derivation. No fit is produced with fewer than one
+coefficient or more coefficients than observations.</p>
+<p><strong>Known gaps.</strong> Each has a decision below; the owner has deferred D-1 to
+D-4, and the design describes today's behaviour until they are settled.</p>
+<ul>
+<li>What &quot;degree&quot; means, and the smallest accepted, is undecided: today it is
+the number of coefficients and one is accepted, while the refusal message
+says it must exceed one (D-1).</li>
+<li>Whether as many coefficients as observations is accepted is undecided:
+today it is, while the refusal message says fewer (D-2).</li>
+<li>When the normal matrix cannot be inverted the program stops instead of
+telling the analyst (D-3).</li>
+<li>The trend fit cannot be run today: it was written for an earlier form of
+the matrix component, the current matrix component offers no way to put
+observations into a matrix or read coefficients out of one, and no inverse
+is offered (D-4).</li>
+<li>A negative matrix size stops the program instead of being refused (UC-4
+ext. 1a).</li>
+</ul>
+<p><strong>Limits.</strong> These guarantees were checked for every configuration of up to
+a few matrices, series and fits, and up to eight steps. Shapes and counts
+are small whole numbers; the values inside matrices and the coefficients are
+not part of the check, so numerical accuracy is outside it.</p>
+<hr>
+<h2 id="7-decision-log">7. Decision log</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Date</th>
+<th>Decision</th>
+<th>Why</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D-1</td>
+<td>2026-12-19</td>
+<td>What the fit's &quot;degree&quot; means: the number of coefficients returned, or the highest power; and the smallest degree accepted</td>
+<td>The code accepts degree 1 and returns that many coefficients, but its refusal says the degree &quot;must be &gt; 1&quot;</td>
+<td>Open, deferred by the owner</td>
+</tr>
+<tr>
+<td>D-2</td>
+<td>2026-12-19</td>
+<td>Whether a fit may ask for as many coefficients as there are observations (an exact fit through every point)</td>
+<td>The code accepts it; its refusal says the degree must be less than the number of observations</td>
+<td>Open, deferred by the owner</td>
+</tr>
+<tr>
+<td>D-3</td>
+<td>2026-12-19</td>
+<td>What happens when the normal matrix cannot be inverted</td>
+<td>The fit is meant to report problems to the analyst, but today the program stops</td>
+<td>Open, deferred by the owner</td>
+</tr>
+<tr>
+<td>D-4</td>
+<td>2026-12-19</td>
+<td>Whether the trend fit stays part of the product, rebuilt on the current matrix component with an inverse offered by the linear algebra component</td>
+<td>The fit no longer builds against the current matrix component, and the inverse it relied on was removed when the linear algebra placeholder was added</td>
+<td>Open, deferred by the owner</td>
+</tr>
+</tbody>
+</table>
+<h3 id="open-decisions-deferred-by-the-owner">Open decisions deferred by the owner</h3>
+<p>On 2026-12-19 the owner chose not to decide D-1 to D-4 yet. Until each is
+settled, this design describes the product as the code behaves today, shown
+below beside the recommended answer. Nothing may be built on the
+recommendation alone: a change that touches one of these points waits for
+the owner's decision.</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Today</th>
+<th>Recommended</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D-1</td>
+<td>The degree is the number of coefficients returned: degree 1 fits a constant, degree 2 a straight line. Degree 1 is the smallest accepted, although the refusal says the degree must exceed 1</td>
+<td>Use the usual meaning, the highest power: degree d returns d + 1 coefficients, degree 1 is a straight line. Accept degree 0 and above, and make the refusal state the real rule</td>
+</tr>
+<tr>
+<td>D-2</td>
+<td>A fit asking for as many coefficients as there are observations is accepted, although the refusal says the degree must be less than the number of observations</td>
+<td>Keep accepting it, and make the refusal state the real rule</td>
+</tr>
+<tr>
+<td>D-3</td>
+<td>When the normal matrix cannot be inverted, the program stops</td>
+<td>Return an explanation to the analyst instead, as the fit already does for a refused degree (R-7)</td>
+</tr>
+<tr>
+<td>D-4</td>
+<td>The trend fit does not build: it calls matrix operations that were replaced, the current matrix component offers no way to put observations into a matrix or read values out of one, and no inverse is offered; the linear algebra component is an empty placeholder</td>
+<td>Keep the fit in the product: rebuild it on the current matrix component, add a way to build a matrix from values and read them back, and offer the inverse from the linear algebra component, for square matrices only, refusing a matrix that cannot be inverted</td>
+</tr>
+</tbody>
+</table>
+</main>
+</body>
+</html>
