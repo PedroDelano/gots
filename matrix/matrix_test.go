@@ -151,16 +151,28 @@ func TestNew(t *testing.T) {
 	}
 }
 
+// recovered runs f and returns the value it panicked with (nil if none).
+func recovered(f func()) (v any) {
+	defer func() { v = recover() }()
+	f()
+	return nil
+}
+
 func TestNewNegativePanics(t *testing.T) {
+	const want = "runtime error: makeslice: len out of range"
 	for _, s := range [][2]int{{-1, 2}, {2, -1}, {-2, -3}} {
-		func() {
-			defer func() {
-				if recover() == nil {
-					t.Errorf("New(%d, %d) did not panic", s[0], s[1])
-				}
-			}()
-			New(s[0], s[1])
-		}()
+		got := recovered(func() { New(s[0], s[1]) })
+		ref := recovered(func() { refNew(s[0], s[1]) })
+		err, ok := got.(runtime.Error)
+		if !ok || err.Error() != want {
+			t.Errorf("New(%d, %d) panicked with %v, want runtime error %q", s[0], s[1], got, want)
+		}
+		if got != ref {
+			t.Errorf("New(%d, %d) panicked with %v, reference with %v", s[0], s[1], got, ref)
+		}
+	}
+	if got := recovered(func() { New(0, -1) }); got == nil || got.(runtime.Error).Error() != want {
+		t.Errorf("New(0, -1) panicked with %v, want runtime error %q", got, want)
 	}
 }
 
@@ -249,6 +261,23 @@ func TestMatrixMultSameOnAnyGOMAXPROCS(t *testing.T) {
 	for i := range serial.data {
 		if serial.data[i] != parallel.data[i] {
 			t.Fatalf("value %d differs between 1 and %d goroutines", i, max(prev, 4))
+		}
+	}
+}
+
+func TestWorkersThreshold(t *testing.T) {
+	for _, procs := range []int{1, 2, 4, 20} {
+		cases := []struct{ m, n, p, want int }{
+			{64, 64, 64, 1},
+			{65, 64, 64, min(procs, 65)},
+			{64, 64, 65, min(procs, 64)},
+			{1, 1000, 1000, 1},
+			{2, 1000, 1000, min(procs, 2)},
+		}
+		for _, c := range cases {
+			if got := workersFor(c.m, c.n, c.p, procs); got != c.want {
+				t.Errorf("workersFor(%d, %d, %d, %d) = %d, want %d", c.m, c.n, c.p, procs, got, c.want)
+			}
 		}
 	}
 }

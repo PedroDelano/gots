@@ -6,6 +6,7 @@ import (
 	"os"
 	"runtime"
 	"sync"
+	"sync/atomic"
 )
 
 // Matrix is a rectangular table of float64 values. The values are stored in
@@ -24,8 +25,9 @@ const (
 	// transposeTile: a 32 x 32 block read plus written is 16 KiB, inside L1.
 	transposeTile = 32
 
-	// parallelMinWork: from this many multiply-adds (m*n*p) a product runs on
-	// several goroutines; below it, goroutine start-up costs about as much.
+	// parallelMinWork: a product of more than this many multiply-adds (m*n*p)
+	// runs on several goroutines; at or below it, goroutine start-up costs
+	// about as much, so 64 x 64 by 64 x 64 stays on the calling goroutine.
 	parallelMinWork = 64 * 64 * 64
 )
 
@@ -43,7 +45,9 @@ func New(nrow int, ncol int) Matrix {
 // the right length is reused; new storage is made only when there is none.
 func (m *Matrix) Generate() {
 	if m.nrow < 0 || m.ncol < 0 {
-		panic(fmt.Sprintf("matrix: negative size (%d, %d)", m.nrow, m.ncol))
+		// The smaller size is negative here, so make panics with the runtime's
+		// own "makeslice: len out of range" error, as a negative size always has.
+		m.data = make([]float64, min(m.nrow, m.ncol))
 	}
 	size := m.nrow * m.ncol
 	if m.data != nil && len(m.data) == size {
@@ -107,23 +111,44 @@ func (m1 *Matrix) MatrixMult(m2 Matrix) (Matrix, error) {
 		multRows(m1.data, m2.data, m3.data, m1.ncol, m2.ncol, 0, m1.nrow)
 		return m3, nil
 	}
-	var wg sync.WaitGroup
-	wg.Add(w)
-	for b := range w {
-		lo, hi := bandRows(b, w, m1.nrow)
-		go multBand(&wg, m1.data, m2.data, m3.data, m1.ncol, m2.ncol, lo, hi)
-	}
-	wg.Wait()
+	multBands(m1.data, m2.data, m3.data, m1.ncol, m2.ncol, m1.nrow, w)
 	return m3, nil
 }
 
-// multWorkers is how many goroutines compute an m x n by n x p product:
-// one below parallelMinWork, else up to GOMAXPROCS and never more than rows.
+// multWorkers is how many goroutines compute an m x n by n x p product on
+// the current GOMAXPROCS.
 func multWorkers(m, n, p int) int {
-	if m*n*p < parallelMinWork {
+	return workersFor(m, n, p, runtime.GOMAXPROCS(0))
+}
+
+// workersFor is one at or below parallelMinWork, else up to procs and never
+// more than the rows, so no band is empty.
+func workersFor(m, n, p, procs int) int {
+	if m*n*p <= parallelMinWork {
 		return 1
 	}
-	return max(1, min(runtime.GOMAXPROCS(0), m))
+	return max(1, min(procs, m))
+}
+
+// multBands computes the product's rows split into w bands on w goroutines
+// and waits for all of them. One job closure is shared by every goroutine,
+// which takes band numbers from a counter until none remain, so the number
+// of allocations does not grow with w.
+func multBands(a, b, c []float64, n, p, nrow, w int) {
+	var wg sync.WaitGroup
+	var next atomic.Int64
+	job := func() {
+		defer wg.Done()
+		for band := int(next.Add(1) - 1); band < w; band = int(next.Add(1) - 1) {
+			lo, hi := bandRows(band, w, nrow)
+			multRows(a, b, c, n, p, lo, hi)
+		}
+	}
+	wg.Add(w)
+	for range w {
+		go job()
+	}
+	wg.Wait()
 }
 
 // bandRows is the rows lo..hi-1 of band b when nrow rows are split into w
@@ -131,12 +156,6 @@ func multWorkers(m, n, p int) int {
 // disjoint and cover every row once; a band is empty when w > nrow.
 func bandRows(b, w, nrow int) (lo, hi int) {
 	return b * nrow / w, (b + 1) * nrow / w
-}
-
-// multBand computes rows lo..hi-1 of the product on its own goroutine.
-func multBand(wg *sync.WaitGroup, a, b, c []float64, n, p, lo, hi int) {
-	defer wg.Done()
-	multRows(a, b, c, n, p, lo, hi)
 }
 
 // multRows adds rows lo..hi-1 of a x b into c (zero on entry), k blocks
